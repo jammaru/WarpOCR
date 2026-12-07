@@ -6,6 +6,7 @@
   "scripts": {
     "baseline": "node --experimental-strip-types src/baseline.ts",
     "m1": "node --experimental-strip-types src/bench-m1-det.ts",
+    "m2": "node --experimental-strip-types src/bench-m2-rec.ts",
     "compare": "node --experimental-strip-types src/compare.ts"
   },
   "dependencies": {
