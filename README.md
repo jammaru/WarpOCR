@@ -6,13 +6,13 @@ WarpOCR runs standard **PP-OCRv5 / PP-OCRv6 `.onnx`** models directly on browser
 
 ## Why WarpOCR?
 
-| Metric | `tesseract.js` | `@paddleocr/paddleocr-js` (ORT + OpenCV) | **WarpOCR** (Target) |
-| --- | ---: | ---: | ---: |
-| Runtime bundle (before model weights) | ~4.5 MB JS (blocked by Firefox AMO 4 MB limit) | ~23 MB (`onnxruntime-web` + `OpenCV.js`) | **`<300 KB` raw (`<120 KB` gzip)** |
-| CJK / Japanese vertical / layout accuracy | Low (legacy LSTM) | High (PP-OCRv6) | **High (PP-OCRv6, numerical parity)** |
-| Execution | CPU WASM only | ORT WebGPU/WASM + CPU `cv.Mat` copies | **End-to-end Zero-Copy WebGPU + WASM-SIMD fallback** |
-| CTC GPU→CPU readback (100 boxes) | N/A | ~600 MB / page | **< 1 MB / page (GPU Fused CTC ArgMax)** |
-| Setup & Extension CSP | Manual workers; 4 MB AMO issue | `wasmPaths`, CDN fallback breaks MV3 CSP | **Zero-config `npm install warpocr`; strict-CSP & air-gapped ready** |
+| Metric                                    |                                 `tesseract.js` | `@paddleocr/paddleocr-js` (ORT + OpenCV) |                                                 **WarpOCR** (Target) |
+| ----------------------------------------- | ---------------------------------------------: | ---------------------------------------: | -------------------------------------------------------------------: |
+| Runtime bundle (before model weights)     | ~4.5 MB JS (blocked by Firefox AMO 4 MB limit) | ~23 MB (`onnxruntime-web` + `OpenCV.js`) |                                   **`<300 KB` raw (`<120 KB` gzip)** |
+| CJK / Japanese vertical / layout accuracy |                              Low (legacy LSTM) |                          High (PP-OCRv6) |                                **High (PP-OCRv6, numerical parity)** |
+| Execution                                 |                                  CPU WASM only |    ORT WebGPU/WASM + CPU `cv.Mat` copies |                 **End-to-end Zero-Copy WebGPU + WASM-SIMD fallback** |
+| CTC GPU→CPU readback (100 boxes)          |                                            N/A |                           ~600 MB / page |                             **< 1 MB / page (GPU Fused CTC ArgMax)** |
+| Setup & Extension CSP                     |                 Manual workers; 4 MB AMO issue | `wasmPaths`, CDN fallback breaks MV3 CSP | **Zero-config `npm install warpocr`; strict-CSP & air-gapped ready** |
 
 ## Design & Architecture Documentation
 

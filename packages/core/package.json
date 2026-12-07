@@ -1,0 +1,14 @@
+{
+  "name": "@warpocr/core",
+  "version": "0.0.0",
+  "description": "Zero-dependency ONNX mini-parser, graph compiler/fuser, and OCR pipeline core for WarpOCR.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ]
+}

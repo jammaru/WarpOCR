@@ -1,0 +1,8 @@
+packages:
+  - packages/*
+  - bench
+
+allowBuilds:
+  esbuild: true
+  protobufjs: false
+  tesseract.js: false

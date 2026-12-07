@@ -5,13 +5,17 @@
 Direct protobuf inspection of PaddlePaddle's official PP-OCRv6 ONNX graphs proves why a 15 MB generic ONNX runtime is massive overkill:
 
 ### `PP-OCRv6_tiny_det_onnx` (1.78 MB, 242 nodes, 169 FP32 initializers)
+
 **Only 14 unique ONNX operators:**
+
 - Compute: `Conv` (83), `ConvTranspose` (2), `GlobalAveragePool` (8), `MaxPool` (1), `Resize` (6), `ReduceMean` (5), `Concat` (2)
 - Elementwise / Activations: `Mul` (39), `Add` (36), `Relu` (20), `HardSigmoid` (13), `Div` (13), `Erf` (13), `Sigmoid` (1)
 - Notes: BatchNorm is already folded into `Conv`. `Div+Erf+Add+Mul` = **GELU** (13×); `Mul+HardSigmoid` = **HardSwish** (13×).
 
 ### `PP-OCRv6_small_rec_onnx` (21.16 MB, 481 nodes, 241 initializers)
+
 **Only 25 unique ONNX operators — of which 135 nodes are `Identity` no-ops:**
+
 - Zero-cost / Shape metadata: `Identity` (135), `Squeeze` (8), `Reshape` (8), `Shape` (4), `Unsqueeze` (1)
 - Folded at load time: `BatchNormalization` (3) → folded directly into preceding `Conv`
 - Compute: `Conv` (57), `MatMul` (13), `Softmax` (3), `MaxPool` (1), `AveragePool` (1), `Transpose` (9), `Slice` (8), `Concat` (3)
@@ -94,6 +98,7 @@ packages/
 ## 4. Key Engineering Innovations
 
 ### 4.1 Zero-Dependency ONNX Mini-Parser & Load-Time Graph Compiler
+
 - Parses ONNX `ModelProto` / `GraphProto` / `NodeProto` / `TensorProto` in ~250 lines of TypeScript (zero protobufjs bloat).
 - **Load-time passes (<15 ms)**:
   1. Strip `Identity` nodes (eliminates 135 nodes in `small_rec` immediately).
@@ -108,7 +113,9 @@ packages/
   5. **Static Buffer Lifetime Planner**: Performs liveness analysis over topological order and assigns intermediate tensors to a minimal pool of aliased `GPUBuffer` slots — zero `createBuffer` calls during steady-state inference.
 
 ### 4.2 WebGPU Hardware Truth Probe (`<10 ms`)
+
 Learned directly from real-world GPU failures in Sakutto (`scripts/wllama/patches/0007`, `0009`, `0015`, `0016`):
+
 - On `createOcr()` startup, executes 3 tiny known-answer WGSL compute shaders:
   1. FP32 4×4 matmul & workgroup reduction check (failure ⇒ disable WebGPU, fall back to WASM-SIMD).
   2. FP16 (`shader-f16`) matmul & reduction check (failure ⇒ keep WebGPU in FP32 mode).
@@ -116,11 +123,13 @@ Learned directly from real-world GPU failures in Sakutto (`scripts/wllama/patche
 - Result is cached per adapter for the session. **Zero silent garbage output on any GPU.**
 
 ### 4.3 Width-Bucketed Dynamic Batching for Recognition
+
 - Naive batching pads all boxes in a page to `maxWidth` (e.g., 1200 px), wasting 80% compute on short words.
 - WarpOCR sorts detected crops by scaled width and packs into power/step buckets (e.g., `128, 256, 384, 512, 768, 1024, 1536, ...`) with `maxBatch = 16` (tunable by VRAM/buffer limit).
 - All crops in a bucket are warped & normalized from the resident `GPUTexture` in **one WGSL dispatch**, then recognized in **one batched forward pass**.
 
 ### 4.4 Zero-Friction Public API
+
 ```ts
 import { createOcr, recognize } from 'warpocr';
 
@@ -131,8 +140,8 @@ console.log(result.text);
 // 2) Reusable engine with progress, cancellation, and progressive streaming
 const ocr = await createOcr({
   preset: 'pp-ocrv6-standard', // or 'pp-ocrv6-high', or custom { det, rec, dictionary }
-  backend: 'auto',             // 'auto' | 'webgpu' | 'wasm'
-  worker: true,                // default: true (0 ms main-thread blocking, no COOP/COEP needed)
+  backend: 'auto', // 'auto' | 'webgpu' | 'wasm'
+  worker: true, // default: true (0 ms main-thread blocking, no COOP/COEP needed)
   onDownloadProgress: (p) => console.log(p.ratio),
 });
 
@@ -143,4 +152,5 @@ const page = await ocr.recognize(canvas, {
 
 await ocr.dispose();
 ```
+
 - **Air-gapped / Extension Strict-CSP Mode**: Callers can pass pre-fetched `ArrayBuffer`/`Blob` weights or a custom `ModelStore` (like Sakutto's OPFS / SharedFolder store). Zero network calls ever occur unless explicitly configured.
