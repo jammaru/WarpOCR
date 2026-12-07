@@ -69,4 +69,25 @@ describe('DB post-processing, CTC decoding, bucketing, and reading order', () =>
     ]);
     expect(ordered.map((r) => r.text)).toEqual(['first', 'second']);
   });
+
+  it('orders two-column layouts column-by-column via XY-cut', () => {
+    const mk = (x0: number, y0: number, x1: number, y1: number, text: string) => ({
+      quad: [
+        { x: x0, y: y0 },
+        { x: x1, y: y0 },
+        { x: x1, y: y1 },
+        { x: x0, y: y1 },
+      ] as const,
+      text,
+      confidence: 0.99,
+      vertical: false,
+    });
+    const ordered = orderOcrRegions([
+      mk(50, 20, 300, 50, 'L1'),
+      mk(420, 20, 680, 50, 'R1'),
+      mk(50, 70, 300, 100, 'L2'),
+      mk(420, 70, 680, 100, 'R2'),
+    ]);
+    expect(ordered.map((r) => r.text)).toEqual(['L1', 'L2', 'R1', 'R2']);
+  });
 });

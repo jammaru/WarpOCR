@@ -1,26 +1,64 @@
 # WarpOCR
 
-**Zero-dependency, zero-copy WebGPU + WASM-SIMD OCR engine (`<300 KB`).**
+**Zero-ORT, Zero-OpenCV, Zero-Copy WebGPU + 9.3 KB Rust WASM-SIMD OCR Engine for Browsers, Extensions, and Local-First Apps.**
 
-WarpOCR runs standard **PP-OCRv5 / PP-OCRv6 `.onnx`** models directly on browser WebGPU (with a tiny Rust WASM-SIMD fallback) — completely eliminating `onnxruntime-web` (~15 MB), `OpenCV.js` (~8 MB), `wasmPaths` asset-copying headaches, and CPU↔GPU copy ping-pong.
+WarpOCR executes standard **PP-OCRv6** ONNX models directly via hand-written WGSL compute shaders and a 9.3 KB `#![no_std]` Rust WASM-SIMD (`simd128`) fallback — with **zero `onnxruntime-web`**, **zero `OpenCV.js`**, **zero CDN code loads**, and **zero COOP/COEP (`SharedArrayBuffer`) requirement**.
 
-## Why WarpOCR?
+## Verified Benchmarks (NVIDIA Tesla T4, Chromium WebGPU, PP-OCRv6)
 
-| Metric                                    |                                 `tesseract.js` | `@paddleocr/paddleocr-js` (ORT + OpenCV) |                                                 **WarpOCR** (Target) |
-| ----------------------------------------- | ---------------------------------------------: | ---------------------------------------: | -------------------------------------------------------------------: |
-| Runtime bundle (before model weights)     | ~4.5 MB JS (blocked by Firefox AMO 4 MB limit) | ~23 MB (`onnxruntime-web` + `OpenCV.js`) |                                   **`<300 KB` raw (`<120 KB` gzip)** |
-| CJK / Japanese vertical / layout accuracy |                              Low (legacy LSTM) |                          High (PP-OCRv6) |                                **High (PP-OCRv6, numerical parity)** |
-| Execution                                 |                                  CPU WASM only |    ORT WebGPU/WASM + CPU `cv.Mat` copies |                 **End-to-end Zero-Copy WebGPU + WASM-SIMD fallback** |
-| CTC GPU→CPU readback (100 boxes)          |                                            N/A |                           ~600 MB / page |                             **< 1 MB / page (GPU Fused CTC ArgMax)** |
-| Setup & Extension CSP                     |                 Manual workers; 4 MB AMO issue | `wasmPaths`, CDN fallback breaks MV3 CSP | **Zero-config `npm install warpocr`; strict-CSP & air-gapped ready** |
+| Metric                                 | WarpOCR (`warpocr`)                  | `onnxruntime-web` WebGPU      | `onnxruntime-web` WASM (1t)     | `@paddleocr/paddleocr-js`       |
+| -------------------------------------- | ------------------------------------ | ----------------------------- | ------------------------------- | ------------------------------- |
+| **Runtime Bundle (minified / gzip)**   | **`116.7 KB` / `33.3 KB`**           | ~15,000 KB                    | ~15,000 KB                      | ~23,000 KB (ORT + OpenCV)       |
+| **External ML/CV Dependencies**        | **0**                                | `onnxruntime-web`             | `onnxruntime-web`               | `onnxruntime-web` + `opencv.js` |
+| **8-Case CC0 JA/EN Micro-CER**         | **`0.10%`** (7/8 cases 0.00%)        | ref (0.7% Sakutto baseline)   | 0.7%                            | —                               |
+| **8-Case Mean Latency / Page**         | **`112.2 ms`** (8 pages in `0.90s`)  | —                             | `1,412.7 ms` (**12.6× slower**) | —                               |
+| **A4 Detector (1216×1600)**            | **`89.4 ms`** (`4.88e-8` parity)     | `173.5 ms` (**1.94× slower**) | `1,350.2 ms` (**15.1× slower**) | —                               |
+| **Rec GPU→CPU Readback (10 boxes)**    | **`3.1 KB`** (**9,355× less**)       | `28.55 MB`                    | `28.55 MB`                      | `28.55 MB`                      |
+| **CPU Fallback (No WebGPU / No COOP)** | **9.3 KB Rust WASM-SIMD** (`0%` CER) | requires ORT WASM             | requires ORT WASM               | requires ORT + OpenCV           |
+| **Strict Chrome MV3 / Firefox CSP**    | **Yes** (no CDN, no `wasmPaths`)     | Manual `wasmPaths`            | Manual `wasmPaths`              | Fails strict CSP                |
 
-## Design & Architecture Documentation
+See detailed per-milestone NVIDIA Tesla T4 reports in `bench/results/`:
 
-- [01. Competitive Analysis & DX Manifesto](docs/01-competitive-analysis.md)
-- [02. Technical Architecture](docs/02-architecture.md)
-- [03. Quality Definition & Benchmark Specification](docs/03-quality-and-benchmarks.md)
-- [04. Implementation Plan & Milestones](docs/04-implementation-plan.md)
+- `bench/results/baseline-t4.md` — ORT WebGPU & WASM baseline
+- `bench/results/m1-det-t4.md` — Zero-ORT `tiny_det` (`35.6 KB`, `4.88e-8` parity, `1.94×` vs ORT WebGPU)
+- `bench/results/m2-rec-t4.md` — Zero-ORT `small_rec` + GPU Warp + Fused CTC ArgMax (`100%` parity, `9,355×` less readback)
+- `bench/results/cc0-8case-t4.md` — Full 8-case CC0 JA/EN/Vertical/2-Column benchmark (`0.10%` micro-CER, `112.2 ms/page`)
+
+## Quick Start
+
+```ts
+import { createOcr } from 'warpocr';
+
+const ocr = await createOcr({
+  detModel, // ArrayBuffer | Uint8Array (PP-OCRv6 tiny_det.onnx)
+  recModel, // ArrayBuffer | Uint8Array (PP-OCRv6 small_rec.onnx)
+  dictionary, // pp-ocrv6-chars.txt
+  backend: 'auto', // WebGPU (with <30ms hardware truth probe) -> automatic 9.3 KB Rust WASM-SIMD fallback
+});
+
+const result = await ocr.recognize(imageBitmap, imageBitmap.width, imageBitmap.height);
+console.log(result.text, result.regions, result.timings);
+ocr.dispose();
+```
+
+## Packages
+
+| Package                    | Purpose                                                                                                     |
+| -------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| `warpocr`                  | Zero-config public SDK (`createOcr`, `createWorkerOcr`, `OpfsModelStore`)                                   |
+| `@warpocr/core`            | Zero-dependency ONNX parser, graph fusion compiler, DB post-processor, CTC decoder, XY-cut reading order    |
+| `@warpocr/webgpu`          | Direct WGSL compute shaders, zero-copy `GPUTexture` preprocess/warp, Fused CTC ArgMax, hardware truth probe |
+| `@warpocr/wasm`            | 9.3 KB `#![no_std]` Rust `wasm32-unknown-unknown +simd128` CPU fallback (no COOP/COEP)                      |
+| `@warpocr/sakutto-adapter` | Drop-in `OcrRunner` adapter for [Sakutto](https://github.com/jammaru/sakutto)                               |
+
+## Development
+
+```sh
+pnpm install
+pnpm lint && pnpm format:check && pnpm typecheck && pnpm test
+pnpm --filter @warpocr/bench run compare
+```
 
 ## License
 
-MIT — see [LICENSE](LICENSE). Model weights (e.g., PaddlePaddle PP-OCRv6) are fetched at runtime under their respective upstream licenses and are never redistributed in npm packages.
+MIT

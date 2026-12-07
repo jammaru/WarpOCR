@@ -117,27 +117,86 @@ export function planWidthBuckets(
   return result;
 }
 
+function regionBounds(r: OcrRegion): {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+  cx: number;
+  cy: number;
+  w: number;
+  h: number;
+} {
+  let x0 = Infinity;
+  let y0 = Infinity;
+  let x1 = -Infinity;
+  let y1 = -Infinity;
+  for (const p of r.quad) {
+    if (p.x < x0) x0 = p.x;
+    if (p.y < y0) y0 = p.y;
+    if (p.x > x1) x1 = p.x;
+    if (p.y > y1) y1 = p.y;
+  }
+  return { x0, y0, x1, y1, cx: (x0 + x1) * 0.5, cy: (y0 + y1) * 0.5, w: x1 - x0, h: y1 - y0 };
+}
+
 /**
- * Sorts recognized OCR regions into natural reading order (top-to-bottom, left-to-right
- * for horizontal lines; right-to-left columns for predominantly vertical CJK pages).
+ * Sorts recognized OCR regions into natural reading order using recursive XY-cut
+ * column detection (handles multi-column layouts and vertical CJK right-to-left columns).
  */
 export function orderOcrRegions(regions: readonly OcrRegion[]): OcrRegion[] {
   if (regions.length <= 1) return [...regions];
   const verticalCount = regions.filter((r) => r.vertical).length;
   const isVerticalPage = verticalCount > regions.length / 2;
 
-  return [...regions].sort((a, b) => {
-    const ax = (a.quad[0].x + a.quad[2].x) * 0.5;
-    const ay = (a.quad[0].y + a.quad[2].y) * 0.5;
-    const bx = (b.quad[0].x + b.quad[2].x) * 0.5;
-    const by = (b.quad[0].y + b.quad[2].y) * 0.5;
-    if (isVerticalPage) {
-      const colTol = Math.max(a.quad[1].x - a.quad[0].x, b.quad[1].x - b.quad[0].x) * 0.6;
-      if (Math.abs(ax - bx) > colTol) return bx - ax; // right-to-left columns
-      return ay - by;
+  if (isVerticalPage) {
+    return [...regions].sort((a, b) => {
+      const ba = regionBounds(a);
+      const bb = regionBounds(b);
+      const colTol = Math.max(ba.w, bb.w) * 0.6;
+      if (Math.abs(ba.cx - bb.cx) > colTol) return bb.cx - ba.cx; // right-to-left columns
+      return ba.cy - bb.cy;
+    });
+  }
+
+  // Recursive X-cut: find a clean vertical whitespace gutter separating multi-column regions
+  const items = regions.map((r) => ({ r, b: regionBounds(r) }));
+  const medianH =
+    [...items].map((it) => it.b.h).sort((a, b) => a - b)[Math.floor(items.length / 2)] ?? 20;
+
+  const orderBlock = (block: typeof items): OcrRegion[] => {
+    if (block.length <= 1) return block.map((it) => it.r);
+
+    // Sort by x0 and look for a non-overlapping vertical gutter wider than 0.6 * medianH
+    const byX = [...block].sort((a, b) => a.b.x0 - b.b.x0);
+    let maxRight = byX[0]!.b.x1;
+    let bestGap = 0;
+    let splitIdx = -1;
+    for (let i = 1; i < byX.length; i += 1) {
+      const gap = byX[i]!.b.x0 - maxRight;
+      if (gap > bestGap && gap >= medianH * 0.6) {
+        // Only split into columns if BOTH sides have multiple vertically stacked lines
+        // or the gap is genuinely wide (>= 1.2 * medianH)
+        if (gap >= medianH * 1.2 || (i >= 2 && byX.length - i >= 2)) {
+          bestGap = gap;
+          splitIdx = i;
+        }
+      }
+      if (byX[i]!.b.x1 > maxRight) maxRight = byX[i]!.b.x1;
     }
-    const lineTol = Math.max(a.quad[3].y - a.quad[0].y, b.quad[3].y - b.quad[0].y) * 0.5;
-    if (Math.abs(ay - by) > lineTol) return ay - by;
-    return ax - bx;
-  });
+
+    if (splitIdx > 0) {
+      return [...orderBlock(byX.slice(0, splitIdx)), ...orderBlock(byX.slice(splitIdx))];
+    }
+
+    return [...block]
+      .sort((a, b) => {
+        const lineTol = Math.max(a.b.h, b.b.h) * 0.5;
+        if (Math.abs(a.b.cy - b.b.cy) > lineTol) return a.b.cy - b.b.cy;
+        return a.b.cx - b.b.cx;
+      })
+      .map((it) => it.r);
+  };
+
+  return orderBlock(items);
 }
