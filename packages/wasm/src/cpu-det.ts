@@ -366,15 +366,37 @@ export class WasmDetSession {
         case 'binary': {
           const aShape = compiled.tensors.get(op.a)!.shape;
           const bShape = compiled.tensors.get(op.b)!.shape;
-          const aView = this.#arena.viewF32(
-            this.#getPtr(compiled, op.a),
-            aShape[0]! * aShape[1]! * aShape[2]! * aShape[3]!,
-          );
-          const bView = this.#arena.viewF32(
-            this.#getPtr(compiled, op.b),
-            bShape[0]! * bShape[1]! * bShape[2]! * bShape[3]!,
-          );
+          const aLen = aShape[0]! * aShape[1]! * aShape[2]! * aShape[3]!;
+          const bLen = bShape[0]! * bShape[1]! * bShape[2]! * bShape[3]!;
+          const aView = this.#arena.viewF32(this.#getPtr(compiled, op.a), aLen);
+          const bView = this.#arena.viewF32(this.#getPtr(compiled, op.b), bLen);
           const outView = this.#arena.viewF32(outPtr, outLen);
+          if (aLen === outLen && bLen === outLen) {
+            if (op.kind === 'add') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bView[i]!;
+            } else if (op.kind === 'mul') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bView[i]!;
+            } else {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bView[i]!;
+            }
+            break;
+          }
+          if (aLen === outLen && bShape[1] === outShape[1] && bShape[2] === 1 && bShape[3] === 1) {
+            const C = outShape[1]!;
+            const hw = outShape[2]! * outShape[3]!;
+            for (let c = 0; c < C; c += 1) {
+              const bv = bView[c]!;
+              const base = c * hw;
+              if (op.kind === 'mul') {
+                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! * bv;
+              } else if (op.kind === 'add') {
+                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! + bv;
+              } else {
+                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! / bv;
+              }
+            }
+            break;
+          }
           const [oC, oH, oW] = [outShape[1]!, outShape[2]!, outShape[3]!];
           for (let c = 0; c < oC; c += 1) {
             const ac = aShape[1]! === 1 ? 0 : c;

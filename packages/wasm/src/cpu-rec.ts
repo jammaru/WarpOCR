@@ -451,6 +451,68 @@ export class WasmRecSession {
         case 'binary': {
           const aShape = compiled.tensors.get(op.a)!.shape;
           const bShape = compiled.tensors.get(op.b)!.shape;
+          const aLen = numElements(aShape);
+          const bLen = numElements(bShape);
+          const aView = this.#arena.viewF32(this.#getPtr(compiled, op.a), aLen);
+          const bView = this.#arena.viewF32(this.#getPtr(compiled, op.b), bLen);
+          const outView = this.#arena.viewF32(this.#getPtr(compiled, op.output), outLen);
+          // Fast path 1: identical shape elementwise
+          if (aLen === outLen && bLen === outLen) {
+            if (op.kind === 'add') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bView[i]!;
+            } else if (op.kind === 'mul') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bView[i]!;
+            } else if (op.kind === 'sub') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! - bView[i]!;
+            } else {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bView[i]!;
+            }
+            break;
+          }
+          // Fast path 2: scalar broadcast on b
+          if (aLen === outLen && bLen === 1) {
+            const bv = bView[0]!;
+            if (op.kind === 'add') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bv;
+            } else if (op.kind === 'mul') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bv;
+            } else if (op.kind === 'sub') {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! - bv;
+            } else {
+              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bv;
+            }
+            break;
+          }
+          // Fast path 3: NCHW channel broadcast [B, C, H, W] op [B_or_1, C, 1, 1]
+          if (
+            outShape.length === 4 &&
+            aLen === outLen &&
+            bShape.length === 4 &&
+            bShape[1] === outShape[1] &&
+            bShape[2] === 1 &&
+            bShape[3] === 1
+          ) {
+            const B = outShape[0]!;
+            const C = outShape[1]!;
+            const hw = outShape[2]! * outShape[3]!;
+            const bBatch = bShape[0]! > 1;
+            for (let b = 0; b < B; b += 1) {
+              for (let c = 0; c < C; c += 1) {
+                const bv = bView[bBatch ? b * C + c : c]!;
+                const base = (b * C + c) * hw;
+                if (op.kind === 'mul') {
+                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! * bv;
+                } else if (op.kind === 'add') {
+                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! + bv;
+                } else if (op.kind === 'sub') {
+                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! - bv;
+                } else {
+                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! / bv;
+                }
+              }
+            }
+            break;
+          }
           const pad = (s: readonly number[], len: number): number[] => [
             ...new Array<number>(len - s.length).fill(1),
             ...s,
@@ -458,9 +520,6 @@ export class WasmRecSession {
           const rank = outShape.length;
           const aP = pad(aShape, rank);
           const bP = pad(bShape, rank);
-          const aView = this.#arena.viewF32(this.#getPtr(compiled, op.a), numElements(aShape));
-          const bView = this.#arena.viewF32(this.#getPtr(compiled, op.b), numElements(bShape));
-          const outView = this.#arena.viewF32(this.#getPtr(compiled, op.output), outLen);
           const aStr = new Array<number>(rank).fill(1);
           const bStr = new Array<number>(rank).fill(1);
           const oStr = new Array<number>(rank).fill(1);

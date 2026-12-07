@@ -97,40 +97,78 @@ struct Conv1x1Params {
 @group(0) @binding(3) var<storage, read_write> output_buf: array<f32>;
 @group(0) @binding(4) var<uniform> p: Conv1x1Params;
 
-@compute @workgroup_size(64, 4, 1)
-fn main(@builtin(global_invocation_id) gid: vec3<u32>) {
-  let s0 = gid.x * 4u;
-  let oc = gid.y;
-  let b = gid.z;
-  if (s0 >= p.spatial || oc >= p.out_c || b >= p.batch) {
+var<workgroup> tile_w: array<f32, 256>;   // 16 oc x 16 ic
+var<workgroup> tile_x: array<f32, 1024>;  // 16 ic x 64 spatial
+
+@compute @workgroup_size(16, 16, 1)
+fn main(
+  @builtin(workgroup_id) wid: vec3<u32>,
+  @builtin(local_invocation_id) lid: vec3<u32>,
+) {
+  let tx = lid.x; // 0..15 (each computes 4 spatial elements -> 64 total)
+  let ty = lid.y; // 0..15 (output channel)
+  let oc = wid.y * 16u + ty;
+  let s_base = wid.x * 64u + tx * 4u;
+  let b = wid.z;
+  if (b >= p.batch) {
     return;
   }
-  let s1 = min(s0 + 1u, p.spatial - 1u);
-  let s2 = min(s0 + 2u, p.spatial - 1u);
-  let s3 = min(s0 + 3u, p.spatial - 1u);
 
-  let bias = select(0.0, bias_buf[oc], p.has_bias != 0u);
+  let valid_oc = oc < p.out_c;
+  let bias = select(0.0, bias_buf[min(oc, p.out_c - 1u)], p.has_bias != 0u && valid_oc);
   var a0 = bias;
   var a1 = bias;
   var a2 = bias;
   var a3 = bias;
 
-  let w_base = oc * p.in_c;
+  let w_oc_base = oc * p.in_c;
   let in_b_base = b * p.in_c * p.spatial;
-  for (var ic: u32 = 0u; ic < p.in_c; ic = ic + 1u) {
-    let w = weight_buf[w_base + ic];
-    let in_base = in_b_base + ic * p.spatial;
-    a0 = fma(input_buf[in_base + s0], w, a0);
-    a1 = fma(input_buf[in_base + s1], w, a1);
-    a2 = fma(input_buf[in_base + s2], w, a2);
-    a3 = fma(input_buf[in_base + s3], w, a3);
+
+  var k_tile: u32 = 0u;
+  while (k_tile < p.in_c) {
+    // Load 16x16 weight tile: row = ty (oc), col = tx (ic)
+    let w_ic = k_tile + tx;
+    tile_w[ty * 16u + tx] = select(
+      0.0,
+      weight_buf[w_oc_base + w_ic],
+      valid_oc && w_ic < p.in_c,
+    );
+
+    // Load 16x64 input tile: row = ty (ic), col = tx*4 + 0..3 (spatial)
+    let x_ic = k_tile + ty;
+    let x_row_valid = x_ic < p.in_c;
+    let in_row = in_b_base + x_ic * p.spatial;
+    let x_tile_row = ty * 64u + tx * 4u;
+    tile_x[x_tile_row + 0u] = select(0.0, input_buf[in_row + s_base + 0u], x_row_valid && (s_base + 0u) < p.spatial);
+    tile_x[x_tile_row + 1u] = select(0.0, input_buf[in_row + s_base + 1u], x_row_valid && (s_base + 1u) < p.spatial);
+    tile_x[x_tile_row + 2u] = select(0.0, input_buf[in_row + s_base + 2u], x_row_valid && (s_base + 2u) < p.spatial);
+    tile_x[x_tile_row + 3u] = select(0.0, input_buf[in_row + s_base + 3u], x_row_valid && (s_base + 3u) < p.spatial);
+
+    workgroupBarrier();
+
+    let w_row = ty * 16u;
+    let x_col = tx * 4u;
+    for (var k: u32 = 0u; k < 16u; k = k + 1u) {
+      let wv = tile_w[w_row + k];
+      let xb = k * 64u + x_col;
+      a0 = fma(tile_x[xb + 0u], wv, a0);
+      a1 = fma(tile_x[xb + 1u], wv, a1);
+      a2 = fma(tile_x[xb + 2u], wv, a2);
+      a3 = fma(tile_x[xb + 3u], wv, a3);
+    }
+
+    workgroupBarrier();
+    k_tile = k_tile + 16u;
   }
 
+  if (!valid_oc) {
+    return;
+  }
   let out_base = (b * p.out_c + oc) * p.spatial;
-  output_buf[out_base + s0] = apply_act(a0, p.act_kind, p.alpha, p.beta);
-  if (s0 + 1u < p.spatial) { output_buf[out_base + s0 + 1u] = apply_act(a1, p.act_kind, p.alpha, p.beta); }
-  if (s0 + 2u < p.spatial) { output_buf[out_base + s0 + 2u] = apply_act(a2, p.act_kind, p.alpha, p.beta); }
-  if (s0 + 3u < p.spatial) { output_buf[out_base + s0 + 3u] = apply_act(a3, p.act_kind, p.alpha, p.beta); }
+  if (s_base + 0u < p.spatial) { output_buf[out_base + s_base + 0u] = apply_act(a0, p.act_kind, p.alpha, p.beta); }
+  if (s_base + 1u < p.spatial) { output_buf[out_base + s_base + 1u] = apply_act(a1, p.act_kind, p.alpha, p.beta); }
+  if (s_base + 2u < p.spatial) { output_buf[out_base + s_base + 2u] = apply_act(a2, p.act_kind, p.alpha, p.beta); }
+  if (s_base + 3u < p.spatial) { output_buf[out_base + s_base + 3u] = apply_act(a3, p.act_kind, p.alpha, p.beta); }
 }
 `;
 

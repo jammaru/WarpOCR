@@ -120,7 +120,9 @@ fn exp_f32(x: f32) -> f32 {
     p * f32::from_bits(bits)
 }
 
-/// Batched 1x1 pointwise Conv2D with WASM SIMD128 (f32x4) along spatial pixels.
+/// Batched 1x1 pointwise Conv2D with 4x8 register-blocked WASM SIMD128 microkernel.
+/// Reuses each loaded input vector across 4 output channels (4x less input bandwidth)
+/// and processes 8 spatial pixels (2 x f32x4) per inner step.
 #[no_mangle]
 pub unsafe extern "C" fn conv1x1_nchw_f32(
     inp: *const f32,
@@ -134,16 +136,139 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
     has_bias: u32,
     act: u32,
 ) {
+    let spatial8 = spatial & !7;
     let spatial4 = spatial & !3;
+    let oc4 = out_c & !3;
+    let zero = f32x4_splat(0.0);
+
     for b in 0..batch {
         let inp_b = inp.add(b * in_c * spatial);
         let out_b = out.add(b * out_c * spatial);
-        for oc in 0..out_c {
+
+        // 4 output channels x 8 spatial pixels microkernel
+        let mut oc = 0usize;
+        while oc < oc4 {
+            let b0 = if has_bias != 0 { *bias.add(oc) } else { 0.0 };
+            let b1 = if has_bias != 0 { *bias.add(oc + 1) } else { 0.0 };
+            let b2 = if has_bias != 0 { *bias.add(oc + 2) } else { 0.0 };
+            let b3 = if has_bias != 0 { *bias.add(oc + 3) } else { 0.0 };
+            let w0 = weight.add(oc * in_c);
+            let w1 = weight.add((oc + 1) * in_c);
+            let w2 = weight.add((oc + 2) * in_c);
+            let w3 = weight.add((oc + 3) * in_c);
+            let o0 = out_b.add(oc * spatial);
+            let o1 = out_b.add((oc + 1) * spatial);
+            let o2 = out_b.add((oc + 2) * spatial);
+            let o3 = out_b.add((oc + 3) * spatial);
+
+            let mut s = 0usize;
+            while s < spatial8 {
+                let mut c00 = f32x4_splat(b0);
+                let mut c01 = c00;
+                let mut c10 = f32x4_splat(b1);
+                let mut c11 = c10;
+                let mut c20 = f32x4_splat(b2);
+                let mut c21 = c20;
+                let mut c30 = f32x4_splat(b3);
+                let mut c31 = c30;
+
+                for ic in 0..in_c {
+                    let ip = inp_b.add(ic * spatial + s);
+                    let x0 = v128_load(ip as *const v128);
+                    let x1 = v128_load(ip.add(4) as *const v128);
+
+                    let wv0 = f32x4_splat(*w0.add(ic));
+                    c00 = f32x4_add(c00, f32x4_mul(x0, wv0));
+                    c01 = f32x4_add(c01, f32x4_mul(x1, wv0));
+
+                    let wv1 = f32x4_splat(*w1.add(ic));
+                    c10 = f32x4_add(c10, f32x4_mul(x0, wv1));
+                    c11 = f32x4_add(c11, f32x4_mul(x1, wv1));
+
+                    let wv2 = f32x4_splat(*w2.add(ic));
+                    c20 = f32x4_add(c20, f32x4_mul(x0, wv2));
+                    c21 = f32x4_add(c21, f32x4_mul(x1, wv2));
+
+                    let wv3 = f32x4_splat(*w3.add(ic));
+                    c30 = f32x4_add(c30, f32x4_mul(x0, wv3));
+                    c31 = f32x4_add(c31, f32x4_mul(x1, wv3));
+                }
+
+                if act == 0 {
+                    v128_store(o0.add(s) as *mut v128, c00);
+                    v128_store(o0.add(s + 4) as *mut v128, c01);
+                    v128_store(o1.add(s) as *mut v128, c10);
+                    v128_store(o1.add(s + 4) as *mut v128, c11);
+                    v128_store(o2.add(s) as *mut v128, c20);
+                    v128_store(o2.add(s + 4) as *mut v128, c21);
+                    v128_store(o3.add(s) as *mut v128, c30);
+                    v128_store(o3.add(s + 4) as *mut v128, c31);
+                } else if act == 1 {
+                    v128_store(o0.add(s) as *mut v128, f32x4_pmax(c00, zero));
+                    v128_store(o0.add(s + 4) as *mut v128, f32x4_pmax(c01, zero));
+                    v128_store(o1.add(s) as *mut v128, f32x4_pmax(c10, zero));
+                    v128_store(o1.add(s + 4) as *mut v128, f32x4_pmax(c11, zero));
+                    v128_store(o2.add(s) as *mut v128, f32x4_pmax(c20, zero));
+                    v128_store(o2.add(s + 4) as *mut v128, f32x4_pmax(c21, zero));
+                    v128_store(o3.add(s) as *mut v128, f32x4_pmax(c30, zero));
+                    v128_store(o3.add(s + 4) as *mut v128, f32x4_pmax(c31, zero));
+                } else if act == 2 {
+                    // Vectorized HardSwish: x * clamp((x + 3) / 6, 0, 1)
+                    let three = f32x4_splat(3.0);
+                    let inv6 = f32x4_splat(1.0 / 6.0);
+                    let one = f32x4_splat(1.0);
+                    let hs = |v: v128| {
+                        let h = f32x4_pmin(f32x4_pmax(f32x4_mul(f32x4_add(v, three), inv6), zero), one);
+                        f32x4_mul(v, h)
+                    };
+                    v128_store(o0.add(s) as *mut v128, hs(c00));
+                    v128_store(o0.add(s + 4) as *mut v128, hs(c01));
+                    v128_store(o1.add(s) as *mut v128, hs(c10));
+                    v128_store(o1.add(s + 4) as *mut v128, hs(c11));
+                    v128_store(o2.add(s) as *mut v128, hs(c20));
+                    v128_store(o2.add(s + 4) as *mut v128, hs(c21));
+                    v128_store(o3.add(s) as *mut v128, hs(c30));
+                    v128_store(o3.add(s + 4) as *mut v128, hs(c31));
+                } else {
+                    let store_act = |dst: *mut f32, v0: v128, v1: v128| {
+                        let mut tmp = [0.0f32; 8];
+                        v128_store(tmp.as_mut_ptr() as *mut v128, v0);
+                        v128_store(tmp.as_mut_ptr().add(4) as *mut v128, v1);
+                        for i in 0..8 {
+                            *dst.add(i) = apply_act(tmp[i], act);
+                        }
+                    };
+                    store_act(o0.add(s), c00, c01);
+                    store_act(o1.add(s), c10, c11);
+                    store_act(o2.add(s), c20, c21);
+                    store_act(o3.add(s), c30, c31);
+                }
+                s += 8;
+            }
+
+            // Spatial tail (<8)
+            for c_off in 0..4 {
+                let bval = if has_bias != 0 { *bias.add(oc + c_off) } else { 0.0 };
+                let w_row = weight.add((oc + c_off) * in_c);
+                let out_row = out_b.add((oc + c_off) * spatial);
+                let mut st = s;
+                while st < spatial {
+                    let mut acc = bval;
+                    for ic in 0..in_c {
+                        acc += *inp_b.add(ic * spatial + st) * *w_row.add(ic);
+                    }
+                    *out_row.add(st) = apply_act(acc, act);
+                    st += 1;
+                }
+            }
+            oc += 4;
+        }
+
+        // Remaining output channels (<4)
+        while oc < out_c {
             let bval = if has_bias != 0 { *bias.add(oc) } else { 0.0 };
             let out_row = out_b.add(oc * spatial);
             let w_row = weight.add(oc * in_c);
-
-            // Process 4 spatial pixels at a time with SIMD128
             let mut s = 0usize;
             while s < spatial4 {
                 let mut acc = f32x4_splat(bval);
@@ -155,7 +280,6 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
                 if act == 0 {
                     v128_store(out_row.add(s) as *mut v128, acc);
                 } else if act == 1 {
-                    let zero = f32x4_splat(0.0);
                     v128_store(out_row.add(s) as *mut v128, f32x4_pmax(acc, zero));
                 } else {
                     let mut tmp = [0.0f32; 4];
@@ -174,6 +298,7 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
                 *out_row.add(s) = apply_act(acc, act);
                 s += 1;
             }
+            oc += 1;
         }
     }
 }
