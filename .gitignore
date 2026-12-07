@@ -1,0 +1,12 @@
+node_modules/
+dist/
+target/
+.cache/
+*.onnx
+*.bin
+*.traineddata
+coverage/
+playwright-report/
+test-results/
+.DS_Store
+*.log
