@@ -1,0 +1,20 @@
+{
+  "name": "@warpocr/sakutto-adapter",
+  "version": "0.0.0",
+  "description": "Drop-in Sakutto OcrRunner adapter backed by WarpOCR (WebGPU + 9.3 KB Rust WASM-SIMD).",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@warpocr/core": "workspace:*",
+    "@warpocr/wasm": "workspace:*",
+    "@warpocr/webgpu": "workspace:*",
+    "warpocr": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ]
+}

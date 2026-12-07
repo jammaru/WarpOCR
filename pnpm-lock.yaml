@@ -224,6 +224,21 @@ importers:
 
   packages/core: {}
 
+  packages/sakutto-adapter:
+    dependencies:
+      '@warpocr/core':
+        specifier: workspace:*
+        version: link:../core
+      '@warpocr/wasm':
+        specifier: workspace:*
+        version: link:../wasm
+      '@warpocr/webgpu':
+        specifier: workspace:*
+        version: link:../webgpu
+      warpocr:
+        specifier: workspace:*
+        version: link:../warpocr
+
   packages/warpocr:
     dependencies:
       '@warpocr/core':

@@ -75,6 +75,10 @@ export function preprocessDetImageData(
   const mean = [0.485, 0.456, 0.406];
   const invStd = [1 / 0.229, 1 / 0.224, 1 / 0.225];
   const plane = padH * padW;
+  // Pre-fill padded border with normalized black (0, 0, 0) matching PREPROCESS_DET_WGSL
+  for (let c = 0; c < 3; c += 1) {
+    tensor.fill(-mean[c]! * invStd[c]!, c * plane, (c + 1) * plane);
+  }
   const rx = srcW / resizedW;
   const ry = srcH / resizedH;
 

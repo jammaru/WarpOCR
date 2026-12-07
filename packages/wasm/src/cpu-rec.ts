@@ -135,7 +135,8 @@ export interface WasmRecResult {
 export class WasmRecSession {
   readonly #model: OnnxModel;
   readonly #arena: WasmArena;
-  readonly #weights = new Map<string, number>();
+  readonly #baseWeights = new Map<string, number>();
+  readonly #foldedWeights = new Map<string, number>();
   readonly #baseMark: number;
   #compiled: CompiledRecGraph | null = null;
   #compiledKey = '';
@@ -151,7 +152,7 @@ export class WasmRecSession {
     for (const [name, tensor] of model.graph.initializers) {
       const f32 =
         tensor.data instanceof Float32Array ? tensor.data : Float32Array.from(tensor.data);
-      this.#weights.set(name, arena.uploadF32(f32));
+      this.#baseWeights.set(name, arena.uploadF32(f32));
     }
     this.#baseMark = arena.mark();
   }
@@ -167,14 +168,15 @@ export class WasmRecSession {
     if (this.#compiled && this.#compiledKey === key) return this.#compiled;
 
     this.#arena.reset(this.#baseMark);
+    this.#foldedWeights.clear();
     const compiled = compileRecGraph(this.#model.graph, [batch, 3, 48, width], {
       fuseCtcHead: true,
     });
     for (const [name, tensor] of compiled.initializers) {
-      if (!this.#weights.has(name)) {
+      if (!this.#baseWeights.has(name)) {
         const f32 =
           tensor.data instanceof Float32Array ? tensor.data : Float32Array.from(tensor.data);
-        this.#weights.set(name, this.#arena.uploadF32(f32));
+        this.#foldedWeights.set(name, this.#arena.uploadF32(f32));
       }
     }
     this.#inputPtr = this.#arena.allocF32(batch * 3 * 48 * width);
@@ -189,7 +191,9 @@ export class WasmRecSession {
 
   #getPtr(compiled: CompiledRecGraph, name: string): number {
     if (name === compiled.inputName) return this.#inputPtr;
-    const wPtr = this.#weights.get(name);
+    const fPtr = this.#foldedWeights.get(name);
+    if (fPtr !== undefined) return fPtr;
+    const wPtr = this.#baseWeights.get(name);
     if (wPtr !== undefined) return wPtr;
     const meta = compiled.tensors.get(name);
     if (!meta || meta.slot < 0) throw new Error(`Missing WASM rec tensor: ${name}`);
