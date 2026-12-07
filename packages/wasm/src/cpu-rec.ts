@@ -24,35 +24,6 @@ function actId(act: FusedActivation): number {
   }
 }
 
-function erfApprox(x: number): number {
-  const s = x < 0 ? -1 : 1;
-  const a = Math.abs(x);
-  const t = 1 / (1 + 0.3275911 * a);
-  const poly =
-    t *
-    (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-  return s * (1 - poly * Math.exp(-a * a));
-}
-
-function applyUnary(x: number, kind: string, alpha = 1 / 6, beta = 0.5): number {
-  switch (kind) {
-    case 'relu':
-      return x > 0 ? x : 0;
-    case 'sigmoid':
-      return 1 / (1 + Math.exp(-x));
-    case 'hardsigmoid':
-      return Math.max(0, Math.min(1, alpha * x + beta));
-    case 'hardswish':
-      return x * Math.max(0, Math.min(1, alpha * x + beta));
-    case 'gelu':
-      return 0.5 * x * (1 + erfApprox(x * Math.SQRT1_2));
-    case 'erf':
-      return erfApprox(x);
-    default:
-      return x;
-  }
-}
-
 function numElements(shape: readonly number[]): number {
   let n = 1;
   for (const d of shape) n *= d;
@@ -456,34 +427,42 @@ export class WasmRecSession {
           const aView = this.#arena.viewF32(this.#getPtr(compiled, op.a), aLen);
           const bView = this.#arena.viewF32(this.#getPtr(compiled, op.b), bLen);
           const outView = this.#arena.viewF32(this.#getPtr(compiled, op.output), outLen);
-          // Fast path 1: identical shape elementwise
+          // Fast path 1: identical shape elementwise in WASM-SIMD
           if (aLen === outLen && bLen === outLen) {
-            if (op.kind === 'add') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bView[i]!;
-            } else if (op.kind === 'mul') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bView[i]!;
-            } else if (op.kind === 'sub') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! - bView[i]!;
-            } else {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bView[i]!;
-            }
+            const k = op.kind === 'add' ? 0 : op.kind === 'sub' ? 1 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_same_f32(
+              this.#getPtr(compiled, op.a),
+              this.#getPtr(compiled, op.b),
+              this.#getPtr(compiled, op.output),
+              outLen,
+              k,
+            );
             break;
           }
-          // Fast path 2: scalar broadcast on b
+          // Fast path 2: scalar broadcast on b or commutative scalar broadcast on a in WASM-SIMD
           if (aLen === outLen && bLen === 1) {
-            const bv = bView[0]!;
-            if (op.kind === 'add') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bv;
-            } else if (op.kind === 'mul') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bv;
-            } else if (op.kind === 'sub') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! - bv;
-            } else {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bv;
-            }
+            const k = op.kind === 'add' ? 0 : op.kind === 'sub' ? 1 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_scalar_f32(
+              this.#getPtr(compiled, op.a),
+              bView[0]!,
+              this.#getPtr(compiled, op.output),
+              outLen,
+              k,
+            );
             break;
           }
-          // Fast path 3: NCHW channel broadcast [B, C, H, W] op [B_or_1, C, 1, 1]
+          if (bLen === outLen && aLen === 1 && (op.kind === 'add' || op.kind === 'mul')) {
+            const k = op.kind === 'add' ? 0 : 2;
+            ex.binary_scalar_f32(
+              this.#getPtr(compiled, op.b),
+              aView[0]!,
+              this.#getPtr(compiled, op.output),
+              outLen,
+              k,
+            );
+            break;
+          }
+          // Fast path 3: NCHW channel broadcast [B, C, H, W] op [B_or_1, C, 1, 1] in WASM-SIMD
           if (
             outShape.length === 4 &&
             aLen === outLen &&
@@ -492,25 +471,17 @@ export class WasmRecSession {
             bShape[2] === 1 &&
             bShape[3] === 1
           ) {
-            const B = outShape[0]!;
-            const C = outShape[1]!;
-            const hw = outShape[2]! * outShape[3]!;
-            const bBatch = bShape[0]! > 1;
-            for (let b = 0; b < B; b += 1) {
-              for (let c = 0; c < C; c += 1) {
-                const bv = bView[bBatch ? b * C + c : c]!;
-                const base = (b * C + c) * hw;
-                if (op.kind === 'mul') {
-                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! * bv;
-                } else if (op.kind === 'add') {
-                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! + bv;
-                } else if (op.kind === 'sub') {
-                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! - bv;
-                } else {
-                  for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! / bv;
-                }
-              }
-            }
+            const k = op.kind === 'add' ? 0 : op.kind === 'sub' ? 1 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_ch_f32(
+              this.#getPtr(compiled, op.a),
+              this.#getPtr(compiled, op.b),
+              this.#getPtr(compiled, op.output),
+              outShape[0]!,
+              outShape[1]!,
+              outShape[2]! * outShape[3]!,
+              bShape[0]! > 1 ? 1 : 0,
+              k,
+            );
             break;
           }
           const pad = (s: readonly number[], len: number): number[] => [
@@ -552,11 +523,26 @@ export class WasmRecSession {
           break;
         }
         case 'unary': {
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), outLen);
-          const outView = this.#arena.viewF32(this.#getPtr(compiled, op.output), outLen);
-          for (let i = 0; i < outLen; i += 1) {
-            outView[i] = applyUnary(inView[i]!, op.kind, op.alpha, op.beta);
-          }
+          const kind =
+            op.kind === 'relu'
+              ? 0
+              : op.kind === 'sigmoid'
+                ? 1
+                : op.kind === 'hardswish'
+                  ? 2
+                  : op.kind === 'hardsigmoid'
+                    ? 3
+                    : op.kind === 'gelu'
+                      ? 4
+                      : 5;
+          ex.unary_f32(
+            this.#getPtr(compiled, op.input),
+            this.#getPtr(compiled, op.output),
+            outLen,
+            kind,
+            op.alpha ?? 1 / 6,
+            op.beta ?? 0.5,
+          );
           break;
         }
         case 'fusedCtcArgMax': {

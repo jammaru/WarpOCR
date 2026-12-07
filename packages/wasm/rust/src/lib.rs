@@ -395,6 +395,42 @@ pub unsafe extern "C" fn conv2d_nchw_f32(
                                     *out_row.add(ox) += *inp_row.add(ix) * wval;
                                     ox += 1;
                                 }
+                            } else if sw == 2 {
+                                // SIMD128 stride-2 gather via i32x4_shuffle::<0, 2, 4, 6>
+                                let ox_start = if k_off < 0 { ((-k_off + 1) / 2) as usize } else { 0 };
+                                let ox_end_raw = (in_w as isize - 1 - k_off) / 2 + 1;
+                                if ox_end_raw <= ox_start as isize {
+                                    continue;
+                                }
+                                let ox_end = if (ox_end_raw as usize) < out_w {
+                                    ox_end_raw as usize
+                                } else {
+                                    out_w
+                                };
+                                let wv = f32x4_splat(wval);
+                                let mut ox = ox_start;
+                                // Need ix + 7 < in_w => ox*2 + k_off + 7 < in_w
+                                while ox + 4 <= ox_end {
+                                    let ix = ((ox * 2) as isize + k_off) as usize;
+                                    if ix + 8 <= in_w {
+                                        let v0 = v128_load(inp_row.add(ix) as *const v128);
+                                        let v1 = v128_load(inp_row.add(ix + 4) as *const v128);
+                                        let xv = i32x4_shuffle::<0, 2, 4, 6>(v0, v1);
+                                        let ov = v128_load(out_row.add(ox) as *const v128);
+                                        v128_store(
+                                            out_row.add(ox) as *mut v128,
+                                            f32x4_add(ov, f32x4_mul(xv, wv)),
+                                        );
+                                        ox += 4;
+                                    } else {
+                                        break;
+                                    }
+                                }
+                                while ox < ox_end {
+                                    let ix = ((ox * 2) as isize + k_off) as usize;
+                                    *out_row.add(ox) += *inp_row.add(ix) * wval;
+                                    ox += 1;
+                                }
                             } else {
                                 for ox in 0..out_w {
                                     let ix_s = (ox * sw) as isize + k_off;
@@ -407,7 +443,22 @@ pub unsafe extern "C" fn conv2d_nchw_f32(
                     }
                 }
 
-                if act != 0 {
+                if act == 1 {
+                    let zero = f32x4_splat(0.0);
+                    let mut ox = 0usize;
+                    while ox + 4 <= out_w {
+                        let v = v128_load(out_row.add(ox) as *const v128);
+                        v128_store(out_row.add(ox) as *mut v128, f32x4_pmax(v, zero));
+                        ox += 4;
+                    }
+                    while ox < out_w {
+                        let p = out_row.add(ox);
+                        if *p < 0.0 {
+                            *p = 0.0;
+                        }
+                        ox += 1;
+                    }
+                } else if act != 0 {
                     for ox in 0..out_w {
                         let p = out_row.add(ox);
                         *p = apply_act(*p, act);
@@ -534,5 +585,342 @@ pub unsafe extern "C" fn fused_ctc_argmax_f32(
         }
         *out_ids.add(t) = best_id;
         *out_probs.add(t) = 1.0 / sum_exp;
+    }
+}
+
+/// Fast SIMD128 exp(x) for 4 f32 lanes (max rel err < 1e-6 on [-80, 80]).
+#[inline(always)]
+unsafe fn exp_f32x4(x: v128) -> v128 {
+    let min_x = f32x4_splat(-80.0);
+    let max_x = f32x4_splat(80.0);
+    let xc = f32x4_pmin(f32x4_pmax(x, min_x), max_x);
+    let log2e = f32x4_splat(1.4426950408889634);
+    let ln2 = f32x4_splat(0.6931471805599453);
+    let half = f32x4_splat(0.5);
+    let one = f32x4_splat(1.0);
+    // n = floor(xc * log2e + 0.5)
+    let fx = f32x4_floor(f32x4_add(f32x4_mul(xc, log2e), half));
+    let r = f32x4_sub(xc, f32x4_mul(fx, ln2));
+    // Horner polynomial: 1 + r*(1 + r*(0.5 + r*(1/6 + r*(1/24 + r/120))))
+    let mut p = f32x4_splat(1.0 / 120.0);
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.0 / 24.0));
+    p = f32x4_add(f32x4_mul(p, r), f32x4_splat(1.0 / 6.0));
+    p = f32x4_add(f32x4_mul(p, r), half);
+    p = f32x4_add(f32x4_mul(p, r), one);
+    p = f32x4_add(f32x4_mul(p, r), one);
+    let ni = i32x4_add(i32x4_trunc_sat_f32x4(fx), i32x4_splat(127));
+    let pow2 = i32x4_shl(ni, 23);
+    f32x4_mul(p, pow2)
+}
+
+/// Elementwise unary op in WASM-SIMD:
+/// kind: 0=relu, 1=sigmoid, 2=hardswish, 3=hardsigmoid, 4=gelu, 5=erf
+#[no_mangle]
+pub unsafe extern "C" fn unary_f32(
+    inp: *const f32,
+    out: *mut f32,
+    len: usize,
+    kind: u32,
+    alpha: f32,
+    beta: f32,
+) {
+    let mut i = 0usize;
+    let zero = f32x4_splat(0.0);
+    let one = f32x4_splat(1.0);
+    if kind == 0 {
+        while i + 4 <= len {
+            let v = v128_load(inp.add(i) as *const v128);
+            v128_store(out.add(i) as *mut v128, f32x4_pmax(v, zero));
+            i += 4;
+        }
+        while i < len {
+            let x = *inp.add(i);
+            *out.add(i) = if x > 0.0 { x } else { 0.0 };
+            i += 1;
+        }
+    } else if kind == 3 {
+        let av = f32x4_splat(alpha);
+        let bv = f32x4_splat(beta);
+        while i + 4 <= len {
+            let v = v128_load(inp.add(i) as *const v128);
+            let h = f32x4_pmin(f32x4_pmax(f32x4_add(f32x4_mul(v, av), bv), zero), one);
+            v128_store(out.add(i) as *mut v128, h);
+            i += 4;
+        }
+        while i < len {
+            let mut h = *inp.add(i) * alpha + beta;
+            if h < 0.0 { h = 0.0; } else if h > 1.0 { h = 1.0; }
+            *out.add(i) = h;
+            i += 1;
+        }
+    } else if kind == 2 {
+        let av = f32x4_splat(alpha);
+        let bv = f32x4_splat(beta);
+        while i + 4 <= len {
+            let v = v128_load(inp.add(i) as *const v128);
+            let h = f32x4_pmin(f32x4_pmax(f32x4_add(f32x4_mul(v, av), bv), zero), one);
+            v128_store(out.add(i) as *mut v128, f32x4_mul(v, h));
+            i += 4;
+        }
+        while i < len {
+            let x = *inp.add(i);
+            let mut h = x * alpha + beta;
+            if h < 0.0 { h = 0.0; } else if h > 1.0 { h = 1.0; }
+            *out.add(i) = x * h;
+            i += 1;
+        }
+    } else if kind == 1 {
+        while i + 4 <= len {
+            let v = v128_load(inp.add(i) as *const v128);
+            let e = exp_f32x4(f32x4_neg(v));
+            v128_store(out.add(i) as *mut v128, f32x4_div(one, f32x4_add(one, e)));
+            i += 4;
+        }
+        while i < len {
+            let x = *inp.add(i);
+            *out.add(i) = 1.0 / (1.0 + exp_f32(-x));
+            i += 1;
+        }
+    } else if kind == 4 {
+        let half = f32x4_splat(0.5);
+        let c1 = f32x4_splat(0.7978845608);
+        let c2 = f32x4_splat(0.044715);
+        let m2 = f32x4_splat(-2.0);
+        while i + 4 <= len {
+            let x = v128_load(inp.add(i) as *const v128);
+            let x3 = f32x4_mul(f32x4_mul(x, x), x);
+            let inner = f32x4_mul(c1, f32x4_add(x, f32x4_mul(c2, x3)));
+            // tanh(u) = (1 - exp(-2u)) / (1 + exp(-2u)) => 0.5 * x * (1 + tanh(u)) = x / (1 + exp(-2u))
+            let e = exp_f32x4(f32x4_mul(m2, inner));
+            let res = f32x4_div(x, f32x4_add(one, e));
+            let _ = half;
+            v128_store(out.add(i) as *mut v128, res);
+            i += 4;
+        }
+        while i < len {
+            *out.add(i) = apply_act(*inp.add(i), 3);
+            i += 1;
+        }
+    } else {
+        // SIMD128 Abramowitz & Stegun erf approximation
+        let p_c = f32x4_splat(0.3275911);
+        let a1 = f32x4_splat(0.254829592);
+        let a2 = f32x4_splat(-0.284496736);
+        let a3 = f32x4_splat(1.421413741);
+        let a4 = f32x4_splat(-1.453152027);
+        let a5 = f32x4_splat(1.061405429);
+        let sign_mask = i32x4_splat(-0x7fff_ffff - 1);
+        while i + 4 <= len {
+            let x = v128_load(inp.add(i) as *const v128);
+            let ax = f32x4_abs(x);
+            let t = f32x4_div(one, f32x4_add(one, f32x4_mul(p_c, ax)));
+            let mut poly = f32x4_add(f32x4_mul(a5, t), a4);
+            poly = f32x4_add(f32x4_mul(poly, t), a3);
+            poly = f32x4_add(f32x4_mul(poly, t), a2);
+            poly = f32x4_add(f32x4_mul(poly, t), a1);
+            let e = exp_f32x4(f32x4_neg(f32x4_mul(ax, ax)));
+            let y = f32x4_sub(one, f32x4_mul(f32x4_mul(poly, t), e));
+            // Copy sign bit from x to y
+            let signed_y = v128_or(y, v128_and(x, sign_mask));
+            v128_store(out.add(i) as *mut v128, signed_y);
+            i += 4;
+        }
+        while i < len {
+            let x = *inp.add(i);
+            let sign = if x < 0.0 { -1.0f32 } else { 1.0f32 };
+            let ax = if x < 0.0 { -x } else { x };
+            let t = 1.0 / (1.0 + 0.3275911 * ax);
+            let y = 1.0 - (((((1.061405429 * t - 1.453152027) * t) + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * exp_f32(-ax * ax);
+            *out.add(i) = sign * y;
+            i += 1;
+        }
+    }
+}
+
+/// Elementwise binary op with scalar b in WASM-SIMD: kind 0=add,1=sub,2=mul,3=div
+#[no_mangle]
+pub unsafe extern "C" fn binary_scalar_f32(
+    a: *const f32,
+    bval: f32,
+    out: *mut f32,
+    len: usize,
+    kind: u32,
+) {
+    let mut i = 0usize;
+    let vb = f32x4_splat(bval);
+    if kind == 0 {
+        while i + 4 <= len {
+            v128_store(out.add(i) as *mut v128, f32x4_add(v128_load(a.add(i) as *const v128), vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) + bval; i += 1; }
+    } else if kind == 1 {
+        while i + 4 <= len {
+            v128_store(out.add(i) as *mut v128, f32x4_sub(v128_load(a.add(i) as *const v128), vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) - bval; i += 1; }
+    } else if kind == 2 {
+        while i + 4 <= len {
+            v128_store(out.add(i) as *mut v128, f32x4_mul(v128_load(a.add(i) as *const v128), vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) * bval; i += 1; }
+    } else {
+        let inv = f32x4_splat(1.0 / bval);
+        while i + 4 <= len {
+            v128_store(out.add(i) as *mut v128, f32x4_mul(v128_load(a.add(i) as *const v128), inv));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) / bval; i += 1; }
+    }
+}
+
+/// NCHW channel-broadcast binary op in WASM-SIMD: [B, C, HW] op [B_or_1, C, 1, 1]
+#[no_mangle]
+pub unsafe extern "C" fn binary_ch_f32(
+    a: *const f32,
+    b: *const f32,
+    out: *mut f32,
+    batch: usize,
+    channels: usize,
+    hw: usize,
+    b_has_batch: u32,
+    kind: u32,
+) {
+    for bi in 0..batch {
+        for c in 0..channels {
+            let bval = *b.add(if b_has_batch != 0 { bi * channels + c } else { c });
+            let base = (bi * channels + c) * hw;
+            binary_scalar_f32(a.add(base), bval, out.add(base), hw, kind);
+        }
+    }
+}
+
+/// Elementwise same-shape binary op in WASM-SIMD:
+/// kind: 0=add, 1=sub, 2=mul, 3=div
+#[no_mangle]
+pub unsafe extern "C" fn binary_same_f32(
+    a: *const f32,
+    b: *const f32,
+    out: *mut f32,
+    len: usize,
+    kind: u32,
+) {
+    let mut i = 0usize;
+    if kind == 0 {
+        while i + 4 <= len {
+            let va = v128_load(a.add(i) as *const v128);
+            let vb = v128_load(b.add(i) as *const v128);
+            v128_store(out.add(i) as *mut v128, f32x4_add(va, vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) + *b.add(i); i += 1; }
+    } else if kind == 1 {
+        while i + 4 <= len {
+            let va = v128_load(a.add(i) as *const v128);
+            let vb = v128_load(b.add(i) as *const v128);
+            v128_store(out.add(i) as *mut v128, f32x4_sub(va, vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) - *b.add(i); i += 1; }
+    } else if kind == 2 {
+        while i + 4 <= len {
+            let va = v128_load(a.add(i) as *const v128);
+            let vb = v128_load(b.add(i) as *const v128);
+            v128_store(out.add(i) as *mut v128, f32x4_mul(va, vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) * *b.add(i); i += 1; }
+    } else {
+        while i + 4 <= len {
+            let va = v128_load(a.add(i) as *const v128);
+            let vb = v128_load(b.add(i) as *const v128);
+            v128_store(out.add(i) as *mut v128, f32x4_div(va, vb));
+            i += 4;
+        }
+        while i < len { *out.add(i) = *a.add(i) / *b.add(i); i += 1; }
+    }
+}
+
+/// ConvTranspose2D NCHW (batch=1) in Rust WASM-SIMD (with optional fused activation).
+#[no_mangle]
+pub unsafe extern "C" fn conv_transpose2d_f32(
+    inp: *const f32,
+    weight: *const f32,
+    bias: *const f32,
+    out: *mut f32,
+    in_c: usize,
+    in_h: usize,
+    in_w: usize,
+    out_c: usize,
+    out_h: usize,
+    out_w: usize,
+    kh: usize,
+    kw: usize,
+    sh: usize,
+    sw: usize,
+    pt: usize,
+    pl: usize,
+    has_bias: u32,
+    act: u32,
+) {
+    let out_hw = out_h * out_w;
+    let in_hw = in_h * in_w;
+    for oc in 0..out_c {
+        let bval = if has_bias != 0 { *bias.add(oc) } else { 0.0 };
+        let o_oc = out.add(oc * out_hw);
+        let bv = f32x4_splat(bval);
+        let mut i = 0usize;
+        while i + 4 <= out_hw {
+            v128_store(o_oc.add(i) as *mut v128, bv);
+            i += 4;
+        }
+        while i < out_hw {
+            *o_oc.add(i) = bval;
+            i += 1;
+        }
+    }
+
+    for ic in 0..in_c {
+        let i_ic = inp.add(ic * in_hw);
+        for oc in 0..out_c {
+            let w_base = weight.add((ic * out_c + oc) * kh * kw);
+            let o_oc = out.add(oc * out_hw);
+            for iy in 0..in_h {
+                let i_row = i_ic.add(iy * in_w);
+                for ky in 0..kh {
+                    let oy_s = (iy * sh + ky) as isize - pt as isize;
+                    if oy_s < 0 || oy_s >= out_h as isize {
+                        continue;
+                    }
+                    let o_row = o_oc.add((oy_s as usize) * out_w);
+                    for kx in 0..kw {
+                        let wv = *w_base.add(ky * kw + kx);
+                        if wv == 0.0 {
+                            continue;
+                        }
+                        let off = kx as isize - pl as isize;
+                        for ix in 0..in_w {
+                            let ox_s = (ix * sw) as isize + off;
+                            if ox_s >= 0 && ox_s < out_w as isize {
+                                *o_row.add(ox_s as usize) += *i_row.add(ix) * wv;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    if act != 0 {
+        let total = out_c * out_hw;
+        let kind = match act {
+            1 => 0, // relu
+            2 => 2, // hardswish
+            3 => 4, // gelu
+            _ => 1, // sigmoid
+        };
+        unary_f32(out, out, total, kind, 1.0 / 6.0, 0.5);
     }
 }

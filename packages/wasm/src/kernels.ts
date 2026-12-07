@@ -62,6 +62,39 @@ export interface WasmKernelExports {
     hidden: number,
     numClasses: number,
   ): void;
+  unary_f32(inp: number, out: number, len: number, kind: number, alpha: number, beta: number): void;
+  binary_same_f32(a: number, b: number, out: number, len: number, kind: number): void;
+  binary_scalar_f32(a: number, bval: number, out: number, len: number, kind: number): void;
+  binary_ch_f32(
+    a: number,
+    b: number,
+    out: number,
+    batch: number,
+    channels: number,
+    hw: number,
+    bHasBatch: number,
+    kind: number,
+  ): void;
+  conv_transpose2d_f32(
+    inp: number,
+    weight: number,
+    bias: number,
+    out: number,
+    inC: number,
+    inH: number,
+    inW: number,
+    outC: number,
+    outH: number,
+    outW: number,
+    kh: number,
+    kw: number,
+    sh: number,
+    sw: number,
+    pt: number,
+    pl: number,
+    hasBias: number,
+    act: number,
+  ): void;
 }
 
 function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {
