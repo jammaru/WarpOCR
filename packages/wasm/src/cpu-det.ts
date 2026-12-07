@@ -23,35 +23,6 @@ function actId(act: FusedActivation): number {
   }
 }
 
-function erfApprox(x: number): number {
-  const s = x < 0 ? -1 : 1;
-  const a = Math.abs(x);
-  const t = 1 / (1 + 0.3275911 * a);
-  const poly =
-    t *
-    (0.254829592 + t * (-0.284496736 + t * (1.421413741 + t * (-1.453152027 + t * 1.061405429))));
-  return s * (1 - poly * Math.exp(-a * a));
-}
-
-function applyUnary(x: number, kind: string, alpha = 1 / 6, beta = 0.5): number {
-  switch (kind) {
-    case 'relu':
-      return x > 0 ? x : 0;
-    case 'sigmoid':
-      return 1 / (1 + Math.exp(-x));
-    case 'hardsigmoid':
-      return Math.max(0, Math.min(1, alpha * x + beta));
-    case 'hardswish':
-      return x * Math.max(0, Math.min(1, alpha * x + beta));
-    case 'gelu':
-      return 0.5 * x * (1 + erfApprox(x * Math.SQRT1_2));
-    case 'erf':
-      return erfApprox(x);
-    default:
-      return x;
-  }
-}
-
 export function preprocessDetImageData(
   image: ImageDataLike,
   maxSide = 1600,
@@ -250,45 +221,26 @@ export class WasmDetSession {
           const kw = wDims[3]!;
           const [sh, sw] = op.strides;
           const [pt, pl] = op.pads;
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), inC * inH * inW);
-          const wView = this.#arena.viewF32(
+          ex.conv_transpose2d_f32(
+            this.#getPtr(compiled, op.input),
             this.#getPtr(compiled, op.weight),
-            wDims[0]! * wDims[1]! * kh * kw,
+            op.bias ? this.#getPtr(compiled, op.bias) : 0,
+            outPtr,
+            inC,
+            inH,
+            inW,
+            outC,
+            outH,
+            outW,
+            kh,
+            kw,
+            sh,
+            sw,
+            pt,
+            pl,
+            op.bias ? 1 : 0,
+            actId(op.activation),
           );
-          const bView = op.bias ? this.#arena.viewF32(this.#getPtr(compiled, op.bias), outC) : null;
-          const outView = this.#arena.viewF32(outPtr, outLen);
-          for (let oc = 0; oc < outC; oc += 1) {
-            const bval = bView ? bView[oc]! : 0;
-            outView.fill(bval, oc * outH * outW, (oc + 1) * outH * outW);
-          }
-          for (let ic = 0; ic < inC; ic += 1) {
-            for (let iy = 0; iy < inH; iy += 1) {
-              for (let ix = 0; ix < inW; ix += 1) {
-                const iv = inView[(ic * inH + iy) * inW + ix]!;
-                if (iv === 0) continue;
-                for (let oc = 0; oc < outC; oc += 1) {
-                  const wBase = (ic * outC + oc) * kh * kw;
-                  for (let ky = 0; ky < kh; ky += 1) {
-                    const oy = iy * sh + ky - pt;
-                    if (oy < 0 || oy >= outH) continue;
-                    for (let kx = 0; kx < kw; kx += 1) {
-                      const ox = ix * sw + kx - pl;
-                      if (ox < 0 || ox >= outW) continue;
-                      const oi = (oc * outH + oy) * outW + ox;
-                      outView[oi] = outView[oi]! + iv * wView[wBase + ky * kw + kx]!;
-                    }
-                  }
-                }
-              }
-            }
-          }
-          if (op.activation.kind !== 'none') {
-            const alpha = op.activation.kind === 'hardswish' ? op.activation.alpha : 1 / 6;
-            const beta = op.activation.kind === 'hardswish' ? op.activation.beta : 0.5;
-            for (let i = 0; i < outLen; i += 1) {
-              outView[i] = applyUnary(outView[i]!, op.activation.kind, alpha, beta);
-            }
-          }
           break;
         }
         case 'maxPool2d': {
@@ -372,29 +324,38 @@ export class WasmDetSession {
           const bView = this.#arena.viewF32(this.#getPtr(compiled, op.b), bLen);
           const outView = this.#arena.viewF32(outPtr, outLen);
           if (aLen === outLen && bLen === outLen) {
-            if (op.kind === 'add') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! + bView[i]!;
-            } else if (op.kind === 'mul') {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! * bView[i]!;
-            } else {
-              for (let i = 0; i < outLen; i += 1) outView[i] = aView[i]! / bView[i]!;
-            }
+            const k = op.kind === 'add' ? 0 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_same_f32(
+              this.#getPtr(compiled, op.a),
+              this.#getPtr(compiled, op.b),
+              outPtr,
+              outLen,
+              k,
+            );
+            break;
+          }
+          if (aLen === outLen && bLen === 1) {
+            const k = op.kind === 'add' ? 0 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_scalar_f32(this.#getPtr(compiled, op.a), bView[0]!, outPtr, outLen, k);
+            break;
+          }
+          if (bLen === outLen && aLen === 1 && (op.kind === 'add' || op.kind === 'mul')) {
+            const k = op.kind === 'add' ? 0 : 2;
+            ex.binary_scalar_f32(this.#getPtr(compiled, op.b), aView[0]!, outPtr, outLen, k);
             break;
           }
           if (aLen === outLen && bShape[1] === outShape[1] && bShape[2] === 1 && bShape[3] === 1) {
-            const C = outShape[1]!;
-            const hw = outShape[2]! * outShape[3]!;
-            for (let c = 0; c < C; c += 1) {
-              const bv = bView[c]!;
-              const base = c * hw;
-              if (op.kind === 'mul') {
-                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! * bv;
-              } else if (op.kind === 'add') {
-                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! + bv;
-              } else {
-                for (let i = 0; i < hw; i += 1) outView[base + i] = aView[base + i]! / bv;
-              }
-            }
+            const k = op.kind === 'add' ? 0 : op.kind === 'mul' ? 2 : 3;
+            ex.binary_ch_f32(
+              this.#getPtr(compiled, op.a),
+              this.#getPtr(compiled, op.b),
+              outPtr,
+              1,
+              outShape[1]!,
+              outShape[2]! * outShape[3]!,
+              0,
+              k,
+            );
             break;
           }
           const [oC, oH, oW] = [outShape[1]!, outShape[2]!, outShape[3]!];
@@ -417,11 +378,26 @@ export class WasmDetSession {
           break;
         }
         case 'unary': {
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), outLen);
-          const outView = this.#arena.viewF32(outPtr, outLen);
-          for (let i = 0; i < outLen; i += 1) {
-            outView[i] = applyUnary(inView[i]!, op.kind, op.alpha, op.beta);
-          }
+          const kind =
+            op.kind === 'relu'
+              ? 0
+              : op.kind === 'sigmoid'
+                ? 1
+                : op.kind === 'hardswish'
+                  ? 2
+                  : op.kind === 'hardsigmoid'
+                    ? 3
+                    : op.kind === 'gelu'
+                      ? 4
+                      : 5;
+          ex.unary_f32(
+            this.#getPtr(compiled, op.input),
+            outPtr,
+            outLen,
+            kind,
+            op.alpha ?? 1 / 6,
+            op.beta ?? 0.5,
+          );
           break;
         }
       }

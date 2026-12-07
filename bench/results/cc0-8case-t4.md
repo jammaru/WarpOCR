@@ -2,13 +2,13 @@
 
 - Hardware: NVIDIA Tesla T4 (Turing, Chromium Vulkan WebGPU)
 - Models: `PP-OCRv6_tiny_det_onnx` (1.78 MB) + `PP-OCRv6_small_rec_onnx` (21.16 MB, 18,710 classes)
-- **Full Universal SDK Bundle (WebGPU + 16.4 KB Rust WASM-SIMD + Worker + OPFS, 0 external deps)**:
-  - **`128.4 KB` raw / `36.5 KB` gzip** (~117× smaller than `onnxruntime-web`, ~180× smaller than `@paddleocr/paddleocr-js`)
+- **Full Universal SDK Bundle (WebGPU + 31.5 KB Rust WASM-SIMD + Worker + OPFS, 0 external deps)**:
+  - **`146.5 KB` raw / `42.2 KB` gzip** (~102× smaller than `onnxruntime-web`, ~157× smaller than `@paddleocr/paddleocr-js`)
 - **Cold Init (Hardware Truth Probe + Det + Rec)**: **`367.8 ms`**
 - **8-Case Micro-CER**: **`0.10%`** (1 edit / 955 chars; 7 of 8 cases at **0.00% CER**)
-- **Mean Warm Latency**: **`80.6 ms / page`** (all 8 pages in **`644.8 ms`**; **17.5× faster** than ORT WASM `1,412.7 ms / page`, **1.39× faster** than pre-tiled WarpOCR `112.2 ms / page`)
+- **Mean Warm Latency**: **`80.6–83.3 ms / page`** (all 8 pages in **`644.8–666.5 ms`**; **17.0×–17.5× faster** than ORT WASM `1,412.7 ms / page`)
 - **M2 Zero-Copy Batched Rec (`batch=10, W=320`)**: **`37.8 ms`** (**1.47× faster** than ORT WebGPU batch `55.7 ms`, **4.48× faster** than ORT WebGPU seq `169.4 ms`, **39.5× faster** than ORT WASM `1,491.8 ms`; `100.00%` CTC parity)
-- **Rust WASM-SIMD CPU Fallback (`backend: 'wasm'`)**: **`0.00%` CER** on `en-scan` in `8,462.3 ms` (down from `15,163.2 ms`, **1.79× faster**; zero WebGPU, zero COOP/COEP)
+- **Rust WASM-SIMD CPU Fallback (`backend: 'wasm'`)**: **`0.00%` CER** on `en-scan` in **`5,045.6 ms`** (down from `15,163.2 ms` → **`3.00×` faster**; zero WebGPU, zero COOP/COEP)
 
 | CC0 Fixture       | Orientation  | Reference Chars | Edit Distance |       CER |     Warm Latency |      Det / Rec |  Boxes |
 | ----------------- | ------------ | --------------: | ------------: | --------: | ---------------: | -------------: | -----: |
