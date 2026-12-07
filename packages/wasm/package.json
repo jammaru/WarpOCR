@@ -7,6 +7,9 @@
   "exports": {
     ".": "./src/index.ts"
   },
+  "scripts": {
+    "build:wasm": "RUSTFLAGS='-C target-feature=+simd128' cargo build --manifest-path rust/Cargo.toml --target wasm32-unknown-unknown --release"
+  },
   "dependencies": {
     "@warpocr/core": "workspace:*"
   },
