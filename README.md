@@ -1,21 +1,21 @@
 # WarpOCR
 
-**Zero-ORT, Zero-OpenCV, Zero-Copy WebGPU + 31.5 KB Rust WASM-SIMD OCR Engine for Browsers, Extensions, and Local-First Apps.**
+**Zero-ORT, Zero-OpenCV, Zero-Copy WebGPU + 36.9 KB Rust WASM-SIMD OCR Engine for Browsers, Extensions, and Local-First Apps.**
 
-WarpOCR executes standard **PP-OCRv6** ONNX models directly via hand-written WGSL compute shaders (16×16 shared-memory tiled GEMM) and a 31.5 KB `#![no_std]` Rust WASM-SIMD (`simd128`) fallback — with **zero `onnxruntime-web`**, **zero `OpenCV.js`**, **zero CDN code loads**, and **zero COOP/COEP (`SharedArrayBuffer`) requirement**.
+WarpOCR executes standard **PP-OCRv6** ONNX models directly via hand-written WGSL compute shaders (16×16 shared-memory tiled GEMM for both det & rec) and a 36.9 KB `#![no_std]` Rust WASM-SIMD (`simd128`) fallback — with **zero `onnxruntime-web`**, **zero `OpenCV.js`**, **zero CDN code loads**, and **zero COOP/COEP (`SharedArrayBuffer`) requirement**.
 
 ## Verified Benchmarks (NVIDIA Tesla T4, Chromium WebGPU, PP-OCRv6)
 
 | Metric                                 | WarpOCR (`warpocr`)                           | `onnxruntime-web` WebGPU       | `onnxruntime-web` WASM (1t)     | `@paddleocr/paddleocr-js`       |
 | -------------------------------------- | --------------------------------------------- | ------------------------------ | ------------------------------- | ------------------------------- |
-| **Runtime Bundle (minified / gzip)**   | **`146.5 KB` / `42.2 KB`**                    | ~15,000 KB                     | ~15,000 KB                      | ~23,000 KB (ORT + OpenCV)       |
+| **Runtime Bundle (minified / gzip)**   | **`154.5 KB` / `45.2 KB`**                    | ~15,000 KB                     | ~15,000 KB                      | ~23,000 KB (ORT + OpenCV)       |
 | **External ML/CV Dependencies**        | **0**                                         | `onnxruntime-web`              | `onnxruntime-web`               | `onnxruntime-web` + `opencv.js` |
 | **8-Case CC0 JA/EN Micro-CER**         | **`0.10%`** (7/8 cases 0.00%)                 | ref (0.7% Sakutto baseline)    | 0.7%                            | —                               |
-| **8-Case Mean Latency / Page**         | **`80.6 ms`** (8 pages in `0.64s`)            | —                              | `1,412.7 ms` (**17.5× slower**) | —                               |
-| **A4 Detector (1216×1600)**            | **`89.4 ms`** (`4.88e-8` parity)              | `173.5 ms` (**1.94× slower**)  | `1,350.2 ms` (**15.1× slower**) | —                               |
+| **8-Case Mean Latency / Page**         | **`80.2 ms`** (8 pages in `0.64s`)            | —                              | `1,412.7 ms` (**17.6× slower**) | —                               |
+| **A4 Detector (1216×1600)**            | **`84.7 ms`** (`4.88e-8` parity)              | `189.1 ms` (**2.23× slower**)  | `1,406.6 ms` (**16.6× slower**) | —                               |
 | **Rec Batch=10 (W=320) + Warp + CTC**  | **`37.8 ms`** (`100.0%` CTC parity)           | `55.7 ms` batch / `169.4 ms` s | `1,491.8 ms` (**39.5× slower**) | —                               |
 | **Rec GPU→CPU Readback (10 boxes)**    | **`3.1 KB`** (**9,355× less**)                | `28.55 MB`                     | `28.55 MB`                      | `28.55 MB`                      |
-| **CPU Fallback (No WebGPU / No COOP)** | **31.5 KB Rust WASM-SIMD** (`0%` CER, `5.0s`) | requires ORT WASM              | requires ORT WASM               | requires ORT + OpenCV           |
+| **CPU Fallback (No WebGPU / No COOP)** | **36.9 KB Rust WASM-SIMD** (`0%` CER, `4.4s`) | requires ORT WASM              | requires ORT WASM               | requires ORT + OpenCV           |
 | **Strict Chrome MV3 / Firefox CSP**    | **Yes** (no CDN, no `wasmPaths`)              | Manual `wasmPaths`             | Manual `wasmPaths`              | Fails strict CSP                |
 
 See detailed per-milestone NVIDIA Tesla T4 reports in `bench/results/`:

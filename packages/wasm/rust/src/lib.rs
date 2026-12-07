@@ -172,7 +172,45 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
                 let mut c30 = f32x4_splat(b3);
                 let mut c31 = c30;
 
-                for ic in 0..in_c {
+                let mut ic = 0usize;
+                let in_c2 = in_c & !1;
+                while ic < in_c2 {
+                    let ip0 = inp_b.add(ic * spatial + s);
+                    let x00 = v128_load(ip0 as *const v128);
+                    let x01 = v128_load(ip0.add(4) as *const v128);
+
+                    let wv0 = f32x4_splat(*w0.add(ic));
+                    c00 = f32x4_add(c00, f32x4_mul(x00, wv0));
+                    c01 = f32x4_add(c01, f32x4_mul(x01, wv0));
+                    let wv1 = f32x4_splat(*w1.add(ic));
+                    c10 = f32x4_add(c10, f32x4_mul(x00, wv1));
+                    c11 = f32x4_add(c11, f32x4_mul(x01, wv1));
+                    let wv2 = f32x4_splat(*w2.add(ic));
+                    c20 = f32x4_add(c20, f32x4_mul(x00, wv2));
+                    c21 = f32x4_add(c21, f32x4_mul(x01, wv2));
+                    let wv3 = f32x4_splat(*w3.add(ic));
+                    c30 = f32x4_add(c30, f32x4_mul(x00, wv3));
+                    c31 = f32x4_add(c31, f32x4_mul(x01, wv3));
+
+                    let ip1 = ip0.add(spatial);
+                    let x10 = v128_load(ip1 as *const v128);
+                    let x11 = v128_load(ip1.add(4) as *const v128);
+
+                    let wv0b = f32x4_splat(*w0.add(ic + 1));
+                    c00 = f32x4_add(c00, f32x4_mul(x10, wv0b));
+                    c01 = f32x4_add(c01, f32x4_mul(x11, wv0b));
+                    let wv1b = f32x4_splat(*w1.add(ic + 1));
+                    c10 = f32x4_add(c10, f32x4_mul(x10, wv1b));
+                    c11 = f32x4_add(c11, f32x4_mul(x11, wv1b));
+                    let wv2b = f32x4_splat(*w2.add(ic + 1));
+                    c20 = f32x4_add(c20, f32x4_mul(x10, wv2b));
+                    c21 = f32x4_add(c21, f32x4_mul(x11, wv2b));
+                    let wv3b = f32x4_splat(*w3.add(ic + 1));
+                    c30 = f32x4_add(c30, f32x4_mul(x10, wv3b));
+                    c31 = f32x4_add(c31, f32x4_mul(x11, wv3b));
+                    ic += 2;
+                }
+                while ic < in_c {
                     let ip = inp_b.add(ic * spatial + s);
                     let x0 = v128_load(ip as *const v128);
                     let x1 = v128_load(ip.add(4) as *const v128);
@@ -180,18 +218,16 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
                     let wv0 = f32x4_splat(*w0.add(ic));
                     c00 = f32x4_add(c00, f32x4_mul(x0, wv0));
                     c01 = f32x4_add(c01, f32x4_mul(x1, wv0));
-
                     let wv1 = f32x4_splat(*w1.add(ic));
                     c10 = f32x4_add(c10, f32x4_mul(x0, wv1));
                     c11 = f32x4_add(c11, f32x4_mul(x1, wv1));
-
                     let wv2 = f32x4_splat(*w2.add(ic));
                     c20 = f32x4_add(c20, f32x4_mul(x0, wv2));
                     c21 = f32x4_add(c21, f32x4_mul(x1, wv2));
-
                     let wv3 = f32x4_splat(*w3.add(ic));
                     c30 = f32x4_add(c30, f32x4_mul(x0, wv3));
                     c31 = f32x4_add(c31, f32x4_mul(x1, wv3));
+                    ic += 1;
                 }
 
                 if act == 0 {
@@ -229,6 +265,24 @@ pub unsafe extern "C" fn conv1x1_nchw_f32(
                     v128_store(o2.add(s + 4) as *mut v128, hs(c21));
                     v128_store(o3.add(s) as *mut v128, hs(c30));
                     v128_store(o3.add(s + 4) as *mut v128, hs(c31));
+                } else if act == 3 {
+                    // Vectorized GELU: x / (1 + exp(-2 * 0.7978845608 * (x + 0.044715 * x^3)))
+                    let one = f32x4_splat(1.0);
+                    let c1 = f32x4_splat(-1.5957691216);
+                    let c2 = f32x4_splat(0.044715);
+                    let gelu = |v: v128| {
+                        let v3 = f32x4_mul(f32x4_mul(v, v), v);
+                        let e = exp_f32x4(f32x4_mul(c1, f32x4_add(v, f32x4_mul(c2, v3))));
+                        f32x4_div(v, f32x4_add(one, e))
+                    };
+                    v128_store(o0.add(s) as *mut v128, gelu(c00));
+                    v128_store(o0.add(s + 4) as *mut v128, gelu(c01));
+                    v128_store(o1.add(s) as *mut v128, gelu(c10));
+                    v128_store(o1.add(s + 4) as *mut v128, gelu(c11));
+                    v128_store(o2.add(s) as *mut v128, gelu(c20));
+                    v128_store(o2.add(s + 4) as *mut v128, gelu(c21));
+                    v128_store(o3.add(s) as *mut v128, gelu(c30));
+                    v128_store(o3.add(s + 4) as *mut v128, gelu(c31));
                 } else {
                     let store_act = |dst: *mut f32, v0: v128, v1: v128| {
                         let mut tmp = [0.0f32; 8];
@@ -579,9 +633,20 @@ pub unsafe extern "C" fn fused_ctc_argmax_f32(
                 best_id = cc as u32;
             }
         }
-        let mut sum_exp = 0.0f32;
-        for cc in 0..num_classes {
+        let mut sum_v = f32x4_splat(0.0);
+        let max_v = f32x4_splat(best_val);
+        let mut cc = 0usize;
+        while cc < c4 {
+            let lv = v128_load(logits_scratch.add(cc) as *const v128);
+            sum_v = f32x4_add(sum_v, exp_f32x4(f32x4_sub(lv, max_v)));
+            cc += 4;
+        }
+        let mut tmp = [0.0f32; 4];
+        v128_store(tmp.as_mut_ptr() as *mut v128, sum_v);
+        let mut sum_exp = tmp[0] + tmp[1] + tmp[2] + tmp[3];
+        while cc < num_classes {
             sum_exp += exp_f32(*logits_scratch.add(cc) - best_val);
+            cc += 1;
         }
         *out_ids.add(t) = best_id;
         *out_probs.add(t) = 1.0 / sum_exp;
@@ -922,5 +987,115 @@ pub unsafe extern "C" fn conv_transpose2d_f32(
             _ => 1, // sigmoid
         };
         unary_f32(out, out, total, kind, 1.0 / 6.0, 0.5);
+    }
+}
+
+/// Nearest-neighbor 2D resize NCHW (fast SIMD128 path for 2x integer upsampling).
+#[no_mangle]
+pub unsafe extern "C" fn resize_nearest_f32(
+    inp: *const f32,
+    out: *mut f32,
+    channels: usize,
+    in_h: usize,
+    in_w: usize,
+    out_h: usize,
+    out_w: usize,
+) {
+    let in_hw = in_h * in_w;
+    let out_hw = out_h * out_w;
+    if out_h == in_h * 2 && out_w == in_w * 2 {
+        let in_w4 = in_w & !3;
+        for c in 0..channels {
+            let ic_base = inp.add(c * in_hw);
+            let oc_base = out.add(c * out_hw);
+            for iy in 0..in_h {
+                let i_row = ic_base.add(iy * in_w);
+                let o_row0 = oc_base.add((iy * 2) * out_w);
+                let o_row1 = o_row0.add(out_w);
+                let mut ix = 0usize;
+                while ix < in_w4 {
+                    let v = v128_load(i_row.add(ix) as *const v128);
+                    let lo = i32x4_shuffle::<0, 0, 1, 1>(v, v);
+                    let hi = i32x4_shuffle::<2, 2, 3, 3>(v, v);
+                    let ox = ix * 2;
+                    v128_store(o_row0.add(ox) as *mut v128, lo);
+                    v128_store(o_row0.add(ox + 4) as *mut v128, hi);
+                    v128_store(o_row1.add(ox) as *mut v128, lo);
+                    v128_store(o_row1.add(ox + 4) as *mut v128, hi);
+                    ix += 4;
+                }
+                while ix < in_w {
+                    let val = *i_row.add(ix);
+                    let ox = ix * 2;
+                    *o_row0.add(ox) = val;
+                    *o_row0.add(ox + 1) = val;
+                    *o_row1.add(ox) = val;
+                    *o_row1.add(ox + 1) = val;
+                    ix += 1;
+                }
+            }
+        }
+        return;
+    }
+    for c in 0..channels {
+        let ic_base = inp.add(c * in_hw);
+        let oc_base = out.add(c * out_hw);
+        for oy in 0..out_h {
+            let iy = (oy * in_h) / out_h;
+            let i_row = ic_base.add(iy * in_w);
+            let o_row = oc_base.add(oy * out_w);
+            for ox in 0..out_w {
+                let ix = (ox * in_w) / out_w;
+                *o_row.add(ox) = *i_row.add(ix);
+            }
+        }
+    }
+}
+
+/// Batched MaxPool2D NCHW in Rust WASM.
+#[no_mangle]
+pub unsafe extern "C" fn max_pool2d_f32(
+    inp: *const f32,
+    out: *mut f32,
+    batch_c: usize,
+    in_h: usize,
+    in_w: usize,
+    out_h: usize,
+    out_w: usize,
+    kh: usize,
+    kw: usize,
+    sh: usize,
+    sw: usize,
+    pt: usize,
+    pl: usize,
+) {
+    let in_hw = in_h * in_w;
+    let out_hw = out_h * out_w;
+    for bc in 0..batch_c {
+        let i_bc = inp.add(bc * in_hw);
+        let o_bc = out.add(bc * out_hw);
+        for oy in 0..out_h {
+            let o_row = o_bc.add(oy * out_w);
+            for ox in 0..out_w {
+                let mut best = -3.4e38f32;
+                for ky in 0..kh {
+                    let iy_s = (oy * sh + ky) as isize - pt as isize;
+                    if iy_s < 0 || iy_s >= in_h as isize {
+                        continue;
+                    }
+                    let i_row = i_bc.add((iy_s as usize) * in_w);
+                    for kx in 0..kw {
+                        let ix_s = (ox * sw + kx) as isize - pl as isize;
+                        if ix_s >= 0 && ix_s < in_w as isize {
+                            let v = *i_row.add(ix_s as usize);
+                            if v > best {
+                                best = v;
+                            }
+                        }
+                    }
+                }
+                *o_row.add(ox) = best;
+            }
+        }
     }
 }

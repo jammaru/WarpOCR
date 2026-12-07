@@ -95,6 +95,30 @@ export interface WasmKernelExports {
     hasBias: number,
     act: number,
   ): void;
+  resize_nearest_f32(
+    inp: number,
+    out: number,
+    channels: number,
+    inH: number,
+    inW: number,
+    outH: number,
+    outW: number,
+  ): void;
+  max_pool2d_f32(
+    inp: number,
+    out: number,
+    batchC: number,
+    inH: number,
+    inW: number,
+    outH: number,
+    outW: number,
+    kh: number,
+    kw: number,
+    sh: number,
+    sw: number,
+    pt: number,
+    pl: number,
+  ): void;
 }
 
 function decodeBase64(b64: string): Uint8Array<ArrayBuffer> {

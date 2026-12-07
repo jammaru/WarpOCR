@@ -1,38 +1,38 @@
 {
-  "bundleRawBytes": 36413,
-  "bundleGzipBytes": 10432,
+  "bundleRawBytes": 83945,
+  "bundleGzipBytes": 19686,
   "results": [
     {
       "shape": [
         640,
         640
       ],
-      "warpInitMs": 64.3,
-      "warpFirstMs": 38.7,
-      "warpWarmMs": 22.2,
-      "ortWebGpuInitMs": 843.8,
-      "ortWebGpuWarmMs": 33.4,
-      "ortWasmWarmMs": 370.6,
+      "warpInitMs": 77.7,
+      "warpFirstMs": 44,
+      "warpWarmMs": 23,
+      "ortWebGpuInitMs": 910.6,
+      "ortWebGpuWarmMs": 40.5,
+      "ortWasmWarmMs": 377.1,
       "maxAbsDiffVsOrtWasm": 0.000001367,
       "meanAbsDiffVsOrtWasm": 3.408e-8,
       "maxAbsDiffVsOrtWebGpu": 1.458e-8,
-      "warpTextureWarmMs": 20
+      "warpTextureWarmMs": 21.1
     },
     {
       "shape": [
         1216,
         1600
       ],
-      "warpInitMs": 10,
-      "warpFirstMs": 125.5,
-      "warpWarmMs": 93.5,
-      "ortWebGpuInitMs": 89.9,
-      "ortWebGpuWarmMs": 173.5,
-      "ortWasmWarmMs": 1350.2,
+      "warpInitMs": 24.3,
+      "warpFirstMs": 144.7,
+      "warpWarmMs": 93,
+      "ortWebGpuInitMs": 94,
+      "ortWebGpuWarmMs": 189.1,
+      "ortWasmWarmMs": 1406.6,
       "maxAbsDiffVsOrtWasm": 0.000001547,
       "meanAbsDiffVsOrtWasm": 7.57e-8,
       "maxAbsDiffVsOrtWebGpu": 4.875e-8,
-      "warpTextureWarmMs": 89.4
+      "warpTextureWarmMs": 84.7
     }
   ]
 }

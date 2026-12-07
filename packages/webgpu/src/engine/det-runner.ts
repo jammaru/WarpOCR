@@ -318,8 +318,8 @@ export class WebGpuDetSession {
           dispatches.push({
             pipeline: this.#pipelines.conv1x1,
             bindGroup: bg,
-            gx: ceilDiv(ceilDiv(outH * outW, 4), 64),
-            gy: ceilDiv(outC, 4),
+            gx: ceilDiv(outH * outW, 64),
+            gy: ceilDiv(outC, 16),
             gz: 1,
           });
         } else {

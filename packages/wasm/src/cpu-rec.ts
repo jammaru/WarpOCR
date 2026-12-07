@@ -108,7 +108,9 @@ export class WasmRecSession {
   readonly #arena: WasmArena;
   readonly #baseWeights = new Map<string, number>();
   readonly #foldedWeights = new Map<string, number>();
+  readonly #compiledCache = new Map<string, CompiledRecGraph>();
   readonly #baseMark: number;
+  #foldedMark: number | null = null;
   #compiled: CompiledRecGraph | null = null;
   #compiledKey = '';
   #slotPtrs: number[] = [];
@@ -138,18 +140,29 @@ export class WasmRecSession {
     const key = `${String(batch)}x${String(width)}`;
     if (this.#compiled && this.#compiledKey === key) return this.#compiled;
 
-    this.#arena.reset(this.#baseMark);
-    this.#foldedWeights.clear();
-    const compiled = compileRecGraph(this.#model.graph, [batch, 3, 48, width], {
-      fuseCtcHead: true,
-    });
-    for (const [name, tensor] of compiled.initializers) {
-      if (!this.#baseWeights.has(name)) {
-        const f32 =
-          tensor.data instanceof Float32Array ? tensor.data : Float32Array.from(tensor.data);
-        this.#foldedWeights.set(name, this.#arena.uploadF32(f32));
-      }
+    let compiled = this.#compiledCache.get(key);
+    if (!compiled) {
+      compiled = compileRecGraph(this.#model.graph, [batch, 3, 48, width], {
+        fuseCtcHead: true,
+      });
+      this.#compiledCache.set(key, compiled);
     }
+
+    if (this.#foldedMark === null) {
+      this.#arena.reset(this.#baseMark);
+      this.#foldedWeights.clear();
+      for (const [name, tensor] of compiled.initializers) {
+        if (!this.#baseWeights.has(name)) {
+          const f32 =
+            tensor.data instanceof Float32Array ? tensor.data : Float32Array.from(tensor.data);
+          this.#foldedWeights.set(name, this.#arena.uploadF32(f32));
+        }
+      }
+      this.#foldedMark = this.#arena.mark();
+    } else {
+      this.#arena.reset(this.#foldedMark);
+    }
+
     this.#inputPtr = this.#arena.allocF32(batch * 3 * 48 * width);
     this.#slotPtrs = compiled.slotSizes.map((sz) => this.#arena.allocF32(sz));
     this.#logitsScratchPtr = this.#arena.allocF32(compiled.numClasses);
@@ -247,6 +260,24 @@ export class WasmRecSession {
           const [pt, pl] = op.pads;
           const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), B * C * inH * inW);
           const outView = this.#arena.viewF32(this.#getPtr(compiled, op.output), outLen);
+          if (isMax) {
+            ex.max_pool2d_f32(
+              this.#getPtr(compiled, op.input),
+              this.#getPtr(compiled, op.output),
+              B * C,
+              inH,
+              inW,
+              outH,
+              outW,
+              kh,
+              kw,
+              sh,
+              sw,
+              pt,
+              pl,
+            );
+            break;
+          }
           for (let b = 0; b < B; b += 1) {
             for (let c = 0; c < C; c += 1) {
               for (let oy = 0; oy < outH; oy += 1) {

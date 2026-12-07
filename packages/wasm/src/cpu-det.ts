@@ -250,26 +250,21 @@ export class WasmDetSession {
           const [kh, kw] = op.kernel;
           const [sh, sw] = op.strides;
           const [pt, pl] = op.pads;
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), inC * inH * inW);
-          const outView = this.#arena.viewF32(outPtr, outLen);
-          for (let c = 0; c < inC; c += 1) {
-            for (let oy = 0; oy < outH; oy += 1) {
-              for (let ox = 0; ox < outW; ox += 1) {
-                let best = -Infinity;
-                for (let ky = 0; ky < kh; ky += 1) {
-                  const iy = oy * sh + ky - pt;
-                  if (iy < 0 || iy >= inH) continue;
-                  for (let kx = 0; kx < kw; kx += 1) {
-                    const ix = ox * sw + kx - pl;
-                    if (ix < 0 || ix >= inW) continue;
-                    const v = inView[(c * inH + iy) * inW + ix]!;
-                    if (v > best) best = v;
-                  }
-                }
-                outView[(c * outH + oy) * outW + ox] = best;
-              }
-            }
-          }
+          ex.max_pool2d_f32(
+            this.#getPtr(compiled, op.input),
+            outPtr,
+            inC,
+            inH,
+            inW,
+            outH,
+            outW,
+            kh,
+            kw,
+            sh,
+            sw,
+            pt,
+            pl,
+          );
           break;
         }
         case 'globalAvgPool': {
@@ -290,17 +285,7 @@ export class WasmDetSession {
           const inShape = compiled.tensors.get(op.input)!.shape;
           const [cN, inH, inW] = [inShape[1]!, inShape[2]!, inShape[3]!];
           const [outH, outW] = [outShape[2]!, outShape[3]!];
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), cN * inH * inW);
-          const outView = this.#arena.viewF32(outPtr, outLen);
-          for (let c = 0; c < cN; c += 1) {
-            for (let oy = 0; oy < outH; oy += 1) {
-              const iy = Math.min(inH - 1, Math.floor(oy / op.scaleH));
-              for (let ox = 0; ox < outW; ox += 1) {
-                const ix = Math.min(inW - 1, Math.floor(ox / op.scaleW));
-                outView[(c * outH + oy) * outW + ox] = inView[(c * inH + iy) * inW + ix]!;
-              }
-            }
-          }
+          ex.resize_nearest_f32(this.#getPtr(compiled, op.input), outPtr, cN, inH, inW, outH, outW);
           break;
         }
         case 'concat': {

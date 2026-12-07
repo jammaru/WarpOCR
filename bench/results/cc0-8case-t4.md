@@ -2,13 +2,14 @@
 
 - Hardware: NVIDIA Tesla T4 (Turing, Chromium Vulkan WebGPU)
 - Models: `PP-OCRv6_tiny_det_onnx` (1.78 MB) + `PP-OCRv6_small_rec_onnx` (21.16 MB, 18,710 classes)
-- **Full Universal SDK Bundle (WebGPU + 31.5 KB Rust WASM-SIMD + Worker + OPFS, 0 external deps)**:
-  - **`146.5 KB` raw / `42.2 KB` gzip** (~102× smaller than `onnxruntime-web`, ~157× smaller than `@paddleocr/paddleocr-js`)
-- **Cold Init (Hardware Truth Probe + Det + Rec)**: **`367.8 ms`**
+- **Full Universal SDK Bundle (WebGPU + 36.9 KB Rust WASM-SIMD + Worker + OPFS, 0 external deps)**:
+  - **`154.5 KB` raw / `45.2 KB` gzip** (~97× smaller than `onnxruntime-web`, ~149× smaller than `@paddleocr/paddleocr-js`)
+- **Cold Init (Hardware Truth Probe + Det + Rec)**: **`367.8–422.8 ms`**
 - **8-Case Micro-CER**: **`0.10%`** (1 edit / 955 chars; 7 of 8 cases at **0.00% CER**)
-- **Mean Warm Latency**: **`80.6–83.3 ms / page`** (all 8 pages in **`644.8–666.5 ms`**; **17.0×–17.5× faster** than ORT WASM `1,412.7 ms / page`)
+- **Mean Warm Latency**: **`80.2 ms / page`** (all 8 pages in **`641.6 ms`**; **17.6× faster** than ORT WASM `1,412.7 ms / page`)
+- **M1 Zero-Copy A4 Det (`1216×1600`)**: **`84.7 ms`** (**2.23× faster** than ORT WebGPU `189.1 ms`, **16.6× faster** than ORT WASM `1,406.6 ms`; `4.88e-8` parity)
 - **M2 Zero-Copy Batched Rec (`batch=10, W=320`)**: **`37.8 ms`** (**1.47× faster** than ORT WebGPU batch `55.7 ms`, **4.48× faster** than ORT WebGPU seq `169.4 ms`, **39.5× faster** than ORT WASM `1,491.8 ms`; `100.00%` CTC parity)
-- **Rust WASM-SIMD CPU Fallback (`backend: 'wasm'`)**: **`0.00%` CER** on `en-scan` in **`5,045.6 ms`** (down from `15,163.2 ms` → **`3.00×` faster**; zero WebGPU, zero COOP/COEP)
+- **Rust WASM-SIMD CPU Fallback (`backend: 'wasm'`)**: **`0.00%` CER** on `en-scan` in **`4,428.6 ms`** (down from `15,163.2 ms` → **`3.42×` faster**; Node `det 672×928` **`932 ms`** + `rec batch=7` **`1,967 ms`** = `2.90s`; zero WebGPU, zero COOP/COEP)
 
 | CC0 Fixture       | Orientation  | Reference Chars | Edit Distance |       CER |     Warm Latency |      Det / Rec |  Boxes |
 | ----------------- | ------------ | --------------: | ------------: | --------: | ---------------: | -------------: | -----: |
