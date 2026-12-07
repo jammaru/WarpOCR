@@ -1,0 +1,38 @@
+{
+  "bundleRawBytes": 36413,
+  "bundleGzipBytes": 10432,
+  "results": [
+    {
+      "shape": [
+        640,
+        640
+      ],
+      "warpInitMs": 64.3,
+      "warpFirstMs": 38.7,
+      "warpWarmMs": 22.2,
+      "ortWebGpuInitMs": 843.8,
+      "ortWebGpuWarmMs": 33.4,
+      "ortWasmWarmMs": 370.6,
+      "maxAbsDiffVsOrtWasm": 0.000001367,
+      "meanAbsDiffVsOrtWasm": 3.408e-8,
+      "maxAbsDiffVsOrtWebGpu": 1.458e-8,
+      "warpTextureWarmMs": 20
+    },
+    {
+      "shape": [
+        1216,
+        1600
+      ],
+      "warpInitMs": 10,
+      "warpFirstMs": 125.5,
+      "warpWarmMs": 93.5,
+      "ortWebGpuInitMs": 89.9,
+      "ortWebGpuWarmMs": 173.5,
+      "ortWasmWarmMs": 1350.2,
+      "maxAbsDiffVsOrtWasm": 0.000001547,
+      "meanAbsDiffVsOrtWasm": 7.57e-8,
+      "maxAbsDiffVsOrtWebGpu": 4.875e-8,
+      "warpTextureWarmMs": 89.4
+    }
+  ]
+}

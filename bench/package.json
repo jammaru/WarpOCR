@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "baseline": "node --experimental-strip-types src/baseline.ts",
+    "m1": "node --experimental-strip-types src/bench-m1-det.ts",
     "compare": "node --experimental-strip-types src/compare.ts"
   },
   "dependencies": {
@@ -13,6 +14,7 @@
     "warpocr": "workspace:*"
   },
   "devDependencies": {
+    "esbuild": "^0.28.2",
     "onnxruntime-web": "1.21.0",
     "playwright-core": "1.52.0",
     "tesseract.js": "6.0.1"
