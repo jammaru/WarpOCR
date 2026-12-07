@@ -12,6 +12,9 @@ export type {
 export { compileDetGraph, getOpInputs } from './graph/compiler.ts';
 export type { CompiledGraph, CompiledOp, FusedActivation, TensorMeta } from './graph/compiler.ts';
 
+export { compileRecGraph, getRecOpInputs } from './graph/rec-compiler.ts';
+export type { CompiledRecGraph, RecCompiledOp, RecTensorMeta } from './graph/rec-compiler.ts';
+
 export interface OcrPoint {
   readonly x: number;
   readonly y: number;

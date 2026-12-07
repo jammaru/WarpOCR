@@ -1,0 +1,22 @@
+{
+  "bundleRawBytes": 78470,
+  "bundleGzipBytes": 18252,
+  "result": {
+    "batch": 10,
+    "width": 320,
+    "timeSteps": 40,
+    "warpInitMs": 66.8,
+    "warpFirstMs": 122.8,
+    "warpBatchWarmMs": 64.8,
+    "warpTextureBatchWarmMs": 63.4,
+    "warpReadbackBytes": 3200,
+    "ortWebGpuInitMs": 1058.8,
+    "ortWebGpuSeqWarmMs": 181.4,
+    "ortWebGpuBatchWarmMs": 55.2,
+    "ortWasmSeqWarmMs": 1443.3,
+    "ortReadbackBytes": 29936000,
+    "readbackReductionFactor": 9355,
+    "tokenAgreementRate": 1,
+    "maxProbAbsDiff": 0.0000214
+  }
+}
