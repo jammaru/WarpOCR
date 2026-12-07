@@ -1,3 +1,17 @@
+export { ONNX_DTYPE, parseOnnxModel } from './onnx/parser.ts';
+export type {
+  OnnxAttrValue,
+  OnnxDtype,
+  OnnxGraph,
+  OnnxModel,
+  OnnxNode,
+  OnnxTensor,
+  OnnxValueInfo,
+} from './onnx/parser.ts';
+
+export { compileDetGraph, getOpInputs } from './graph/compiler.ts';
+export type { CompiledGraph, CompiledOp, FusedActivation, TensorMeta } from './graph/compiler.ts';
+
 export interface OcrPoint {
   readonly x: number;
   readonly y: number;

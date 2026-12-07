@@ -209,6 +209,9 @@ importers:
         specifier: workspace:*
         version: link:../packages/warpocr
     devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
       onnxruntime-web:
         specifier: 1.21.0
         version: 1.21.0
