@@ -1,0 +1,38 @@
+{
+  "name": "warpocr-monorepo",
+  "private": true,
+  "version": "0.0.0",
+  "description": "Zero-dependency, zero-copy WebGPU + WASM-SIMD OCR engine (<300 KB).",
+  "license": "MIT",
+  "author": "jammaru",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jammaru/WarpOCR.git"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "packageManager": "pnpm@12.15.0",
+  "scripts": {
+    "lint": "eslint .",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "bench:baseline": "pnpm --filter @warpocr/bench run baseline",
+    "bench:compare": "pnpm --filter @warpocr/bench run compare"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.25.0",
+    "@types/node": "^22.15.0",
+    "@webgpu/types": "^0.1.60",
+    "eslint": "^9.25.0",
+    "eslint-config-prettier": "^10.1.2",
+    "globals": "^16.0.0",
+    "prettier": "^3.5.3",
+    "typescript": "^5.8.3",
+    "typescript-eslint": "^8.31.0",
+    "vitest": "^3.1.2"
+  }
+}

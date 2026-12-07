@@ -1,0 +1,17 @@
+{
+  "name": "@warpocr/wasm",
+  "version": "0.0.0",
+  "description": "Tiny Rust WASM-SIMD DB post-processor and CPU fallback backend for WarpOCR.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@warpocr/core": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ]
+}

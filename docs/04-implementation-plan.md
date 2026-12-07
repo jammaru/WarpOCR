@@ -5,6 +5,7 @@ This document defines the exact, milestone-gated execution plan for implementing
 ---
 
 ## Milestone 0: Repository Scaffold & Baseline Benchmark Harness
+
 **Goal:** Establish a reproducible monorepo and record exact T4 GPU/CPU baseline numbers for `onnxruntime-web`, `@paddleocr/paddleocr-js`, and `tesseract.js` before writing a single kernel.
 
 - Initialize pnpm workspace (`packages/core`, `packages/webgpu`, `packages/wasm`, `packages/warpocr`, `bench/`).
@@ -17,6 +18,7 @@ This document defines the exact, milestone-gated execution plan for implementing
 ---
 
 ## Milestone 1: Zero-ORT `tiny_det` WebGPU Engine (14 Ops + Zero-Copy Preprocess)
+
 **Goal:** Prove numerical parity (`max_abs_diff < 1e-3`) and real WebGPU speedup on `PP-OCRv6_tiny_det_onnx` with zero `onnxruntime-web` dependency.
 
 1. **`packages/core/src/onnx/`**:
@@ -37,11 +39,13 @@ This document defines the exact, milestone-gated execution plan for implementing
 4. **Verification & T4 GPU Benchmark:**
    - Compare `tiny_det` output tensor against Milestone 0 golden ORT FP32 output on all 8 CC0 fixtures: assert `max_abs_diff < 1e-3`.
    - Measure `WarpOCR tiny_det` vs `ORT WebGPU` vs `ORT WASM` on T4 GPU.
+
 - **Exit Gate:** Numerical parity passes on all fixtures; `tiny_det` runs end-to-end from `ImageBitmap` with zero `getImageData` and beats ORT WebGPU & WASM on T4.
 
 ---
 
 ## Milestone 2: Full PP-OCRv6 Pipeline (`small_rec` + GPU Warp + Batching + GPU CTC ArgMax)
+
 **Goal:** Achieve the headline 10×–30× end-to-end speedup on scanned pages with full CER parity.
 
 1. **Additional WGSL Kernels for `small_rec.onnx`**:
@@ -57,11 +61,13 @@ This document defines the exact, milestone-gated execution plan for implementing
    - Reads back ONLY `[B, T]` pairs of `(u32 classId, f32 confidence)` (~640 bytes/box).
 4. **Verification & T4 GPU Benchmark:**
    - Full end-to-end benchmark on CC0 8-case + `scan.pdf` + `image-only-paper.pdf` comparing `WarpOCR` vs `ORT WebGPU` vs `ORT WASM` vs `PaddleOCR.js` vs `Tesseract.js`.
+
 - **Exit Gate:** Micro-CER within `<= +0.1%` of ORT baseline; A4 scanned page **< 1,000 ms** on T4 GPU; GPU→CPU readback **< 1 MB/page**.
 
 ---
 
 ## Milestone 3: Rust/WASM-SIMD Core, GPU Truth Probe, Worker & OPFS Vault
+
 **Goal:** Make WarpOCR indestructible across every browser, GPU vendor, and strict-CSP environment.
 
 1. **`packages/wasm` (Rust → `wasm32-unknown-unknown` + `simd128` + `wasm-opt -Oz`)**:
@@ -72,11 +78,13 @@ This document defines the exact, milestone-gated execution plan for implementing
 3. **Zero-Config Worker Host + OPFS `SyncAccessHandle` Model Store**:
    - Dedicated Worker transport with `ImageBitmap` transfer, `AbortSignal` preemption (`<20 ms`), progressive `onRegions` callbacks, and strict-CSP / no-CDN compatibility.
    - OPFS `SyncAccessHandle` streaming download + resumable SHA-256 verification (1× disk writes, zero swap-file copy).
+
 - **Exit Gate:** All 5 environment E2E targets pass (Chrome WebGPU, Chrome CPU-only, Firefox no-COOP, Chrome MV3 strict-CSP, Vite zero-config); total bundle **< 300 KB raw (< 120 KB gzip)**; 100-page leak test passes.
 
 ---
 
 ## Milestone 4: Sakutto Integration & Public OSS Launch
+
 **Goal:** Prove real-world production impact inside Sakutto and publish WarpOCR.
 
 1. **`packages/sakutto-adapter`**: Implements `@sakutto/ocr`'s `OcrRunner` / `OcrPipeline` interface; verify Sakutto's `pnpm bench:ocr` and `pnpm bench:pdf:quality:scan` with `onnxruntime-web` completely removed.

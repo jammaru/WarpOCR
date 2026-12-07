@@ -1,0 +1,46 @@
+{
+  "timestamp": "2026-12-07T05:33:55.068Z",
+  "gpu": {
+    "vendor": "nvidia",
+    "architecture": "turing",
+    "description": "",
+    "hasF16": true,
+    "hasSubgroups": true,
+    "maxStorageBufferBindingSize": 2147483644
+  },
+  "ortVersion": "1.21.0",
+  "results": [
+    {
+      "provider": "webgpu",
+      "detInitMs": 890.3,
+      "recInitMs": 267.1,
+      "detWarmMs": 172.8,
+      "detInputShape": [
+        1,
+        3,
+        1216,
+        1600
+      ],
+      "detOutputChecksum": 204.4333,
+      "recSingle10WarmMs": 145.8,
+      "recBatch10WarmMs": 55,
+      "recReadbackBytesPer10Boxes": 29936000
+    },
+    {
+      "provider": "wasm",
+      "detInitMs": 332.6,
+      "recInitMs": 132.5,
+      "detWarmMs": 1271.7,
+      "detInputShape": [
+        1,
+        3,
+        1216,
+        1600
+      ],
+      "detOutputChecksum": 205.1876,
+      "recSingle10WarmMs": 1351,
+      "recBatch10WarmMs": 1400.3,
+      "recReadbackBytesPer10Boxes": 29936000
+    }
+  ]
+}

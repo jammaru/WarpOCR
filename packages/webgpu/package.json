@@ -1,0 +1,17 @@
+{
+  "name": "@warpocr/webgpu",
+  "version": "0.0.0",
+  "description": "Zero-copy WebGPU WGSL compute backend and hardware truth probe for WarpOCR.",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@warpocr/core": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ]
+}

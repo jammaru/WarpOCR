@@ -1,0 +1,19 @@
+{
+  "name": "warpocr",
+  "version": "0.0.0",
+  "description": "Zero-dependency, zero-copy WebGPU + WASM-SIMD OCR engine (<300 KB).",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@warpocr/core": "workspace:*",
+    "@warpocr/wasm": "workspace:*",
+    "@warpocr/webgpu": "workspace:*"
+  },
+  "files": [
+    "dist",
+    "LICENSE"
+  ]
+}
