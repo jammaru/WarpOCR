@@ -15,6 +15,17 @@ export type { CompiledGraph, CompiledOp, FusedActivation, TensorMeta } from './g
 export { compileRecGraph, getRecOpInputs } from './graph/rec-compiler.ts';
 export type { CompiledRecGraph, RecCompiledOp, RecTensorMeta } from './graph/rec-compiler.ts';
 
+export { extractDbBoxes } from './postprocess/db.ts';
+export type { DbBox, DbPostProcessOptions } from './postprocess/db.ts';
+
+export {
+  decodeCtcIndices,
+  orderOcrRegions,
+  parseDictionary,
+  planWidthBuckets,
+} from './postprocess/ctc.ts';
+export type { DecodedCtcLine, WidthBucket } from './postprocess/ctc.ts';
+
 export interface OcrPoint {
   readonly x: number;
   readonly y: number;

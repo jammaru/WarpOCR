@@ -1,0 +1,30 @@
+{
+  "bundleRawBytes": 87052,
+  "bundleGzipBytes": 21457,
+  "result": {
+    "probe": {
+      "ok": true,
+      "fp32Verified": true,
+      "fp16Available": true,
+      "subgroupsAvailable": true,
+      "vendor": "nvidia",
+      "architecture": "turing",
+      "maxStorageBufferBindingSize": 536870912,
+      "probeMs": 28.8
+    },
+    "coldInitMs": 285.6,
+    "firstRecognizeMs": 372.1,
+    "warmRecognizeMs": 215.8,
+    "timings": {
+      "detMs": 52,
+      "dbMs": 7.1,
+      "recMs": 155,
+      "totalMs": 214.1,
+      "totalReadbackBytes": 4521728,
+      "boxCount": 7,
+      "bucketCount": 3
+    },
+    "recognizedText": "WarpOCR: Zero-Copy WebGPU OCR Engine\n1. No ONNX Runtime Web (15 MB -> <90 KB)\n2. End-to-End GPUTexture Zero-Copy Pipeline\n3. Fused GPU CTC ArgMax (9,355x less readback)\n4. Invoice #2026-1207 Total: $1,234.56\n5. Hardware Truth Probe verifies GPU math in <10 ms\n6. Works offline under strict Chrome MV3 & Firefox CSP",
+    "regionCount": 7
+  }
+}
