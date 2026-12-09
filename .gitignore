@@ -10,3 +10,6 @@ playwright-report/
 test-results/
 .DS_Store
 *.log
+
+# Split Rust wasm SIMD variant build outputs
+packages/wasm/rust/target-*/

@@ -838,6 +838,52 @@ export function compileRecGraph(
       continue;
     }
 
+    // Fuse Conv + channel-bias Add (+ Activation). PP-OCR recognition graphs
+    // export convolution bias as a separate broadcast Add, unlike the detector.
+    if (
+      cur.op === 'conv2d' &&
+      cur.bias === null &&
+      next?.op === 'binary' &&
+      next.kind === 'add' &&
+      opConsumerCounts.get(cur.output) === 1 &&
+      (next.a === cur.output || next.b === cur.output)
+    ) {
+      const biasName = next.a === cur.output ? next.b : next.a;
+      const biasTensor = initializers.get(biasName);
+      const convChannels = getShape(cur.output)[1]!;
+      const isChannelBias =
+        biasTensor !== undefined &&
+        biasTensor.dims.length === 4 &&
+        biasTensor.dims[0] === 1 &&
+        biasTensor.dims[1] === convChannels &&
+        biasTensor.dims[2] === 1 &&
+        biasTensor.dims[3] === 1;
+      if (biasTensor && isChannelBias) {
+        let output = next.output;
+        let activation: FusedActivation = { kind: 'none' };
+        let consumed = 1;
+        if (
+          next2?.op === 'unary' &&
+          next2.input === next.output &&
+          opConsumerCounts.get(next.output) === 1 &&
+          (next2.kind === 'relu' ||
+            next2.kind === 'sigmoid' ||
+            next2.kind === 'gelu' ||
+            next2.kind === 'hardswish')
+        ) {
+          activation =
+            next2.kind === 'hardswish'
+              ? { kind: 'hardswish', alpha: next2.alpha ?? 0.2, beta: next2.beta ?? 0.5 }
+              : { kind: next2.kind };
+          output = next2.output;
+          consumed = 2;
+        }
+        ops.push({ ...cur, bias: biasName, output, activation });
+        i += consumed;
+        continue;
+      }
+    }
+
     // Fuse Conv + Activation
     if (
       cur.op === 'conv2d' &&
