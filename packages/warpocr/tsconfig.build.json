@@ -1,0 +1,12 @@
+{
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@warpocr/core": ["../core/src/index.ts"],
+      "@warpocr/webgpu": ["../webgpu/src/index.ts"],
+      "@warpocr/wasm": ["../wasm/src/index.ts"]
+    }
+  },
+  "include": ["src/**/*.ts", "../core/src/**/*.ts", "../webgpu/src/**/*.ts", "../wasm/src/**/*.ts"]
+}

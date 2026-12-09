@@ -44,6 +44,7 @@ export interface OcrRegion {
   readonly text: string;
   readonly confidence: number;
   readonly vertical: boolean;
+  readonly symbolScores?: readonly number[];
 }
 
 export interface OcrResult {

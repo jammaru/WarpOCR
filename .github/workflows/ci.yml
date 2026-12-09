@@ -20,3 +20,15 @@ jobs:
       - run: pnpm format:check
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm --filter warpocr run build
+      - name: Verify npm package tarball
+        run: |
+          cd packages/warpocr
+          pnpm pack
+          test -f dist/index.js
+          test -f dist/index.d.ts
+          test -f dist/worker.js
+          test -f dist/worker.d.ts
+          tar -tzf warpocr-*.tgz | grep -q "package/README.md"
+          tar -tzf warpocr-*.tgz | grep -q "package/LICENSE"
+          echo "npm package tarball verified"

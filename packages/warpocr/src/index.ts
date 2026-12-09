@@ -199,6 +199,7 @@ async function createWasmEngine(
           text: decoded.text,
           confidence: decoded.confidence,
           vertical: item.vertical,
+          symbolScores: decoded.symbolScores,
         });
       }
       recOpts?.onRegions?.(regions);
@@ -348,6 +349,7 @@ export async function createOcr(options: CreateOcrOptions): Promise<WarpOcrEngin
                   text: decoded.text,
                   confidence: decoded.confidence,
                   vertical: item.vertical,
+                  symbolScores: decoded.symbolScores,
                 });
               }
               recOpts?.onRegions?.(regions);
