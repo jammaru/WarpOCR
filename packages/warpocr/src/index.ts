@@ -15,7 +15,7 @@ import {
   WebGpuRecSession,
   type WebGpuProbeResult,
 } from '@warpocr/webgpu';
-import { WasmDetSession, WasmRecSession } from '@warpocr/wasm';
+import { WasmDetSession, WasmRecSession, type WasmSimdPreference } from '@warpocr/wasm';
 
 export * from '@warpocr/core';
 export {
@@ -34,7 +34,12 @@ export {
   WasmRecSession,
   warpPackImageData,
 } from '@warpocr/wasm';
-export type { WasmKernelExports, WasmRecResult } from '@warpocr/wasm';
+export type {
+  WasmKernelExports,
+  WasmRecResult,
+  WasmSimdPreference,
+  WasmSimdVariant,
+} from '@warpocr/wasm';
 export { OpfsModelStore } from './store/opfs.ts';
 export type { ModelStore } from './store/opfs.ts';
 export { attachWarpOcrWorkerHost, createWorkerOcr } from './worker.ts';
@@ -60,6 +65,8 @@ export interface CreateOcrOptions {
   readonly detection?: DbPostProcessOptions;
   /** Optional existing WebGPU device. */
   readonly device?: GPUDevice;
+  /** CPU kernel SIMD selection (default: 'auto' probes relaxed-SIMD and falls back to fixed SIMD128). */
+  readonly wasmSimd?: WasmSimdPreference;
 }
 
 export interface RecognizeOptions {
@@ -129,8 +136,8 @@ async function createWasmEngine(
   probe: WebGpuProbeResult | null,
 ): Promise<WarpOcrEngine> {
   const [det, rec] = await Promise.all([
-    WasmDetSession.create(options.detModel),
-    WasmRecSession.create(options.recModel),
+    WasmDetSession.create(options.detModel, options.wasmSimd ?? 'auto'),
+    WasmRecSession.create(options.recModel, options.wasmSimd ?? 'auto'),
   ]);
   const dictionary =
     typeof options.dictionary === 'string'

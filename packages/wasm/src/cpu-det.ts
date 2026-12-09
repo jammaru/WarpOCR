@@ -6,7 +6,7 @@ import {
   type ImageDataLike,
   type OnnxModel,
 } from '@warpocr/core';
-import { createWasmKernelInstance, WasmArena } from './kernels.ts';
+import { createWasmKernelInstance, WasmArena, type WasmSimdPreference } from './kernels.ts';
 
 function actId(act: FusedActivation): number {
   switch (act.kind) {
@@ -101,6 +101,8 @@ export class WasmDetSession {
   #compiledKey = '';
   #slotPtrs: number[] = [];
   #inputPtr = 0;
+  #convPackPtr = 0;
+  #convWeightPackPtr = 0;
 
   private constructor(model: OnnxModel, arena: WasmArena) {
     this.#model = model;
@@ -113,9 +115,12 @@ export class WasmDetSession {
     this.#scratchMark = arena.mark();
   }
 
-  static async create(onnxBytes: ArrayBuffer | Uint8Array): Promise<WasmDetSession> {
+  static async create(
+    onnxBytes: ArrayBuffer | Uint8Array,
+    simdPreference: WasmSimdPreference = 'auto',
+  ): Promise<WasmDetSession> {
     const model = parseOnnxModel(onnxBytes);
-    const exports = await createWasmKernelInstance();
+    const exports = await createWasmKernelInstance(simdPreference);
     return new WasmDetSession(model, new WasmArena(exports));
   }
 
@@ -127,6 +132,39 @@ export class WasmDetSession {
     const compiled = compileDetGraph(this.#model.graph, [1, 3, h, w]);
     this.#inputPtr = this.#arena.allocF32(3 * h * w);
     this.#slotPtrs = compiled.slotSizes.map((sz) => this.#arena.allocF32(sz));
+    let convPackLen = 1;
+    let convWeightPackLen = 1;
+    for (const op of compiled.ops) {
+      if (op.op !== 'conv2d') continue;
+      const wDims = compiled.initializers.get(op.weight)!.dims;
+      const is1x1 =
+        wDims[2] === 1 &&
+        wDims[3] === 1 &&
+        op.strides[0] === 1 &&
+        op.strides[1] === 1 &&
+        op.pads[0] === 0 &&
+        op.pads[1] === 0 &&
+        op.group === 1;
+      const inShape = compiled.tensors.get(op.input)!.shape;
+      const spatial = inShape[2]! * inShape[3]!;
+      const paddedC = Math.ceil(inShape[1]! / 4) * 4;
+      const isPackedDense =
+        !is1x1 &&
+        op.group === 1 &&
+        op.dilations[0] === 1 &&
+        op.dilations[1] === 1 &&
+        inShape[1]! >= 16;
+      if (!is1x1 && !isPackedDense) continue;
+      convPackLen = Math.max(convPackLen, inShape[0]! * spatial * paddedC);
+      if (isPackedDense) {
+        convWeightPackLen = Math.max(
+          convWeightPackLen,
+          wDims[0]! * wDims[2]! * wDims[3]! * paddedC,
+        );
+      }
+    }
+    this.#convPackPtr = this.#arena.allocF32(convPackLen);
+    this.#convWeightPackPtr = this.#arena.allocF32(convWeightPackLen);
     this.#compiled = compiled;
     this.#compiledKey = key;
     return compiled;
@@ -172,7 +210,7 @@ export class WasmDetSession {
           const is1x1 =
             kh === 1 && kw === 1 && sh === 1 && sw === 1 && pt === 0 && pl === 0 && op.group === 1;
           if (is1x1) {
-            ex.conv1x1_nchw_f32(
+            ex.conv1x1_packed_nchw_f32(
               inPtr,
               wPtr,
               bPtr,
@@ -183,6 +221,31 @@ export class WasmDetSession {
               outH * outW,
               op.bias ? 1 : 0,
               actId(op.activation),
+              this.#convPackPtr,
+            );
+          } else if (op.group === 1 && dh === 1 && dw === 1 && inShape[1]! >= 16) {
+            ex.conv2d_packed_nchw_f32(
+              inPtr,
+              wPtr,
+              bPtr,
+              outPtr,
+              inShape[0]!,
+              inShape[1]!,
+              inShape[2]!,
+              inShape[3]!,
+              outShape[1]!,
+              outShape[2]!,
+              outShape[3]!,
+              kh,
+              kw,
+              sh,
+              sw,
+              pt,
+              pl,
+              op.bias ? 1 : 0,
+              actId(op.activation),
+              this.#convPackPtr,
+              this.#convWeightPackPtr,
             );
           } else {
             ex.conv2d_nchw_f32(
@@ -271,14 +334,7 @@ export class WasmDetSession {
           const inShape = compiled.tensors.get(op.input)!.shape;
           const inC = inShape[1]!;
           const hw = inShape[2]! * inShape[3]!;
-          const inView = this.#arena.viewF32(this.#getPtr(compiled, op.input), inC * hw);
-          const outView = this.#arena.viewF32(outPtr, outLen);
-          for (let c = 0; c < inC; c += 1) {
-            let s = 0;
-            const base = c * hw;
-            for (let i = 0; i < hw; i += 1) s += inView[base + i]!;
-            outView[c] = s / hw;
-          }
+          ex.global_avg_pool_f32(this.#getPtr(compiled, op.input), outPtr, inC, hw);
           break;
         }
         case 'resizeNearest': {
