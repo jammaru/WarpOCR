@@ -20,6 +20,7 @@
     "format:check": "prettier --check .",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
+    "build": "pnpm --filter warpocr run build",
     "bench:baseline": "pnpm --filter @warpocr/bench run baseline",
     "bench:compare": "pnpm --filter @warpocr/bench run compare"
   },
@@ -31,6 +32,7 @@
     "eslint-config-prettier": "^10.1.2",
     "globals": "^16.0.0",
     "prettier": "^3.5.3",
+    "tsup": "^9.0.0",
     "typescript": "^5.8.3",
     "typescript-eslint": "^8.31.0",
     "vitest": "^3.1.2"

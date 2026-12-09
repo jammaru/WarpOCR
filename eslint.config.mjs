@@ -19,7 +19,11 @@ export default tseslint.config(
       },
       parserOptions: {
         projectService: {
-          allowDefaultProject: ['eslint.config.mjs', 'vitest.config.ts'],
+          allowDefaultProject: [
+            'eslint.config.mjs',
+            'vitest.config.ts',
+            'packages/warpocr/tsup.config.ts',
+          ],
         },
         tsconfigRootDir: import.meta.dirname,
       },
@@ -33,7 +37,7 @@ export default tseslint.config(
     },
   },
   {
-    files: ['eslint.config.mjs', 'vitest.config.ts'],
+    files: ['eslint.config.mjs', 'vitest.config.ts', 'packages/warpocr/tsup.config.ts'],
     ...tseslint.configs.disableTypeChecked,
   },
 );

@@ -1,19 +1,61 @@
 {
   "name": "warpocr",
-  "version": "0.0.0",
-  "description": "Zero-dependency, zero-copy WebGPU + WASM-SIMD OCR engine (<300 KB).",
-  "license": "MIT",
-  "type": "module",
-  "exports": {
-    ".": "./src/index.ts"
+  "version": "0.1.0",
+  "description": "Zero-dependency, zero-copy WebGPU + Rust WASM-SIMD OCR engine (<300 KB) for browsers, extensions, and local-first apps.",
+  "keywords": [
+    "ocr",
+    "webgpu",
+    "wasm",
+    "wasm-simd",
+    "pp-ocr",
+    "paddleocr",
+    "zero-dependency",
+    "local-first",
+    "browser-ocr"
+  ],
+  "homepage": "https://github.com/jammaru/WarpOCR#readme",
+  "bugs": {
+    "url": "https://github.com/jammaru/WarpOCR/issues"
   },
-  "dependencies": {
-    "@warpocr/core": "workspace:*",
-    "@warpocr/wasm": "workspace:*",
-    "@warpocr/webgpu": "workspace:*"
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jammaru/WarpOCR.git",
+    "directory": "packages/warpocr"
+  },
+  "license": "MIT",
+  "author": "jammaru",
+  "type": "module",
+  "sideEffects": false,
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "main": "./dist/index.js",
+  "module": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./src/index.ts",
+    "./worker": "./src/worker.ts"
+  },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": {
+        "types": "./dist/index.d.ts",
+        "import": "./dist/index.js"
+      },
+      "./worker": {
+        "types": "./dist/worker.d.ts",
+        "import": "./dist/worker.js"
+      }
+    }
+  },
+  "scripts": {
+    "build": "tsup",
+    "prepack": "pnpm run build"
   },
   "files": [
     "dist",
+    "README.md",
     "LICENSE"
   ]
 }

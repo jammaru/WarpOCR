@@ -4,6 +4,7 @@ import type { DbBox } from './db.ts';
 export interface DecodedCtcLine {
   readonly text: string;
   readonly confidence: number;
+  readonly symbolScores: readonly number[];
 }
 
 export interface WidthBucket {
@@ -42,18 +43,23 @@ export function decodeCtcIndices(
   let text = '';
   let scoreSum = 0;
   let charCount = 0;
+  const symbolScores: number[] = [];
   let prev = 0;
 
   for (let t = 0; t < timeSteps; t += 1) {
     const cls = classIds[offset + t]!;
     if (cls !== 0 && cls !== prev) {
       if (cls <= dictionary.length) {
+        const score = probs[offset + t]!;
         text += dictionary[cls - 1] ?? '';
-        scoreSum += probs[offset + t]!;
+        scoreSum += score;
+        symbolScores.push(score);
         charCount += 1;
       } else if (useSpaceChar && cls === spaceClass) {
+        const score = probs[offset + t]!;
         text += ' ';
-        scoreSum += probs[offset + t]!;
+        scoreSum += score;
+        symbolScores.push(score);
         charCount += 1;
       }
     }
@@ -63,6 +69,7 @@ export function decodeCtcIndices(
   return {
     text,
     confidence: charCount > 0 ? scoreSum / charCount : 0,
+    symbolScores,
   };
 }
 
