@@ -6,7 +6,9 @@ const DEFAULT_DICT_PATH = resolve(REPO_ROOT, '.cache', 'models', 'pp-ocrv6-chars
 
 function envPath(name: string): string | undefined {
   const value = process.env[name]?.trim();
-  return value ? resolve(value) : undefined;
+  if (!value) return undefined;
+  const base = process.env.INIT_CWD?.trim() || REPO_ROOT;
+  return resolve(base, value);
 }
 
 function isFile(path: string): boolean {

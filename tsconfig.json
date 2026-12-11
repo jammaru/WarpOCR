@@ -23,6 +23,11 @@
       "warpocr": ["./packages/warpocr/src/index.ts"]
     }
   },
-  "include": ["packages/*/src/**/*.ts", "packages/*/tests/**/*.ts", "bench/src/**/*.ts"],
+  "include": [
+    "packages/*/src/**/*.ts",
+    "packages/*/tests/**/*.ts",
+    "bench/src/**/*.ts",
+    "bench/tests/**/*.ts"
+  ],
   "exclude": ["node_modules", "dist", ".cache"]
 }
