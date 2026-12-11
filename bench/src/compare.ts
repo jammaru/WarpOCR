@@ -5,6 +5,7 @@ import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { launchWebGpuBrowser } from './chromium.ts';
 import { ensureModel, PP_OCRV6_MODELS } from './models.ts';
+import { resolveDictionaryPath, resolveFixturesDir } from './paths.ts';
 
 interface FixtureManifest {
   fixtures: {
@@ -152,10 +153,7 @@ window.runCompare = async (fixtureIds) => {
 </html>`;
 
 async function main(): Promise<void> {
-  const fixturesDir = resolve('/home/ubuntu/repos/sakutto/bench/ocr/fixtures');
-  if (!existsSync(fixturesDir)) {
-    throw new Error(`CC0 fixtures directory not found at ${fixturesDir}`);
-  }
+  const fixturesDir = resolveFixturesDir();
   const manifest = JSON.parse(
     readFileSync(resolve(fixturesDir, 'manifest.json'), 'utf8'),
   ) as FixtureManifest;
@@ -164,11 +162,7 @@ async function main(): Promise<void> {
     ensureModel(PP_OCRV6_MODELS.tiny_det),
     ensureModel(PP_OCRV6_MODELS.small_rec),
   ]);
-  const dictPath = [
-    resolve(import.meta.dirname, '..', '..', '.cache', 'models', 'pp-ocrv6-chars.txt'),
-    resolve('/home/ubuntu/repos/sakutto/public/ocr/pp-ocrv6-chars.txt'),
-  ].find((p) => existsSync(p));
-  if (!dictPath) throw new Error('pp-ocrv6-chars.txt not found');
+  const dictPath = resolveDictionaryPath();
   const dictText = readFileSync(dictPath, 'utf8');
 
   const bundled = await build({

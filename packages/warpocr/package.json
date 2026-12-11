@@ -1,17 +1,18 @@
 {
   "name": "warpocr",
   "version": "0.1.2",
-  "description": "Zero-dependency, zero-copy WebGPU + Rust WASM-SIMD OCR engine (<300 KB) for browsers, extensions, and local-first apps.",
+  "description": "Zero-dependency browser OCR with WebGPU and a Rust WASM-SIMD fallback for PP-OCRv6 ONNX models.",
   "keywords": [
     "ocr",
     "webgpu",
     "wasm",
-    "wasm-simd",
+    "simd",
     "pp-ocr",
-    "paddleocr",
-    "zero-dependency",
+    "onnx",
+    "browser",
+    "typescript",
     "local-first",
-    "browser-ocr"
+    "offline"
   ],
   "homepage": "https://github.com/jammaru/WarpOCR#readme",
   "bugs": {

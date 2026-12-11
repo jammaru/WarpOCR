@@ -2,7 +2,7 @@
   "name": "warpocr-monorepo",
   "private": true,
   "version": "0.0.0",
-  "description": "Zero-dependency, zero-copy WebGPU + WASM-SIMD OCR engine (<300 KB).",
+  "description": "Zero-dependency browser OCR with WebGPU and a Rust WASM-SIMD fallback for PP-OCRv6 ONNX models.",
   "license": "MIT",
   "author": "jammaru",
   "repository": {
