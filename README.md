@@ -4,7 +4,7 @@
 
 WarpOCR runs detection and recognition directly in the browser. It parses standard PP-OCRv6 ONNX models itself, executes the graphs with hand-written WGSL compute shaders on WebGPU, and falls back to a compact Rust WASM-SIMD engine when WebGPU is unavailable. There is no `onnxruntime-web`, no OpenCV, no remote code loading, and no requirement for `SharedArrayBuffer`, COOP, or COEP headers.
 
-Used by [Sakutto](https://github.com/jammaru/sakutto), a local-first OCR application.
+Used by [Sakutto](https://github.com/jammaru/sakutto), a local-first browser translation extension.
 
 ## Features
 
