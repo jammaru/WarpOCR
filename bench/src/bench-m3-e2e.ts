@@ -1,10 +1,11 @@
 import { createServer } from 'node:http';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { gzipSync } from 'node:zlib';
 import { build } from 'esbuild';
 import { launchWebGpuBrowser } from './chromium.ts';
 import { ensureModel, PP_OCRV6_MODELS } from './models.ts';
+import { resolveDictionaryPath } from './paths.ts';
 
 interface E2eBenchResult {
   probe: {
@@ -106,12 +107,7 @@ async function main(): Promise<void> {
     ensureModel(PP_OCRV6_MODELS.small_rec),
   ]);
 
-  const dictCandidates = [
-    resolve(import.meta.dirname, '..', '..', '.cache', 'models', 'pp-ocrv6-chars.txt'),
-    resolve('/home/ubuntu/repos/sakutto/public/ocr/pp-ocrv6-chars.txt'),
-  ];
-  const dictPath = dictCandidates.find((p) => existsSync(p));
-  if (!dictPath) throw new Error('pp-ocrv6-chars.txt dictionary not found');
+  const dictPath = resolveDictionaryPath();
   const dictText = readFileSync(dictPath, 'utf8');
 
   const bundled = await build({
